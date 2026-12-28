@@ -7,6 +7,7 @@ import java.util.concurrent.LinkedBlockingQueue
  * translates, so a slow translation never holds up listening.
  *
  * @param live show words while the person is still talking, instead of after each pause.
+ * @param filter gets the recognised text and returns what is worth translating.
  * @param pauseMs how long a silence ends an utterance. Read again for every window.
  */
 class LocalCaptionSource(
@@ -18,6 +19,7 @@ class LocalCaptionSource(
     private val onCaption: (Caption) -> Unit,
     private val onError: (Throwable) -> Unit = {},
     private val onTiming: (audioMs: Int, decodeMs: Int, isFinal: Boolean) -> Unit = { _, _, _ -> },
+    private val filter: (String) -> String = { it },
     private val onSpeaking: (Boolean) -> Unit = {},
 ) : CaptionSource {
 
@@ -170,15 +172,18 @@ class LocalCaptionSource(
                 while (finals.isEmpty() && latestLive == null && !listeningDone) lock.wait()
                 finals.removeFirstOrNull() ?: latestLive.also { latestLive = null }
             } ?: return
-            guarded { onCaption(Caption(work.id, work.text, translate(work), work.isFinal, work.continues)) }
+            guarded {
+                val text = filter(work.text)
+                onCaption(Caption(work.id, text, translate(text, work.isFinal), work.isFinal, work.continues))
+            }
         }
     }
 
     /** Sentence by sentence, so finished sentences don't change while the next one is spoken. */
-    private fun translate(work: Work): String {
-        val sentences = Sentences.split(work.text)
+    private fun translate(text: String, isFinal: Boolean): String {
+        val sentences = Sentences.split(text)
         return sentences.withIndex().joinToString(" ") { (i, sentence) ->
-            val complete = work.isFinal || i < sentences.lastIndex
+            val complete = isFinal || i < sentences.lastIndex
             sentenceCache[sentence]
                 ?: translator.translate(sentence).trim().also { if (complete) sentenceCache[sentence] = it }
         }

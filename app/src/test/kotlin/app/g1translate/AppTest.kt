@@ -177,6 +177,21 @@ class AppTest {
         assertEquals(View.GONE, newest.visibility)
     }
 
+    /** Set SPEECH_FOLDER to the unpacked speech model to run this. */
+    @Test fun `the real speech model is steered to Dutch once`() {
+        val real = System.getenv("SPEECH_FOLDER")
+        assumeTrue(real != null)
+        val models = Models(app)
+        models.speechFolder.mkdirs()
+        val original = File(models.speechFolder, "joiner.int8.onnx")
+        File(real!!, original.name).copyTo(original)
+        val steered = models.dutchJoiner()
+        assertEquals("joiner.dutch1.onnx", steered.name)
+        assertEquals(original.length(), steered.length())
+        assertEquals(steered, models.dutchJoiner())
+        System.getenv("SHOT")?.let { steered.copyTo(File(it, "steered.onnx"), overwrite = true) }
+    }
+
     @Test fun `the service runs a glasses test and stops cleanly`() {
         shadowOf(app).grantPermissions(BLUETOOTH_SCAN, BLUETOOTH_CONNECT)
         val service = Robolectric.buildService(TranslateService::class.java, TranslateService.intent(app, TranslateService.ACTION_TEST))

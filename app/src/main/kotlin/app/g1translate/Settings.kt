@@ -12,6 +12,10 @@ class Settings(context: Context) {
         get() = store.getBoolean("live", true)
         set(value) = store.edit().putBoolean("live", value).apply()
 
+    var onlyDutch: Boolean
+        get() = store.getBoolean("onlyDutch", true)
+        set(value) = store.edit().putBoolean("onlyDutch", value).apply()
+
     var askedAboutBattery: Boolean
         get() = store.getBoolean("askedAboutBattery", false)
         set(value) = store.edit().putBoolean("askedAboutBattery", value).apply()

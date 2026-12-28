@@ -10,14 +10,16 @@ import com.k2fsa.sherpa.onnx.VadModelConfig
 import java.io.File
 
 /** NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0): 25 European languages, including Dutch. */
-class ParakeetSpeech(folder: File, threads: Int) : SpeechToText, AutoCloseable {
+class ParakeetSpeech(
+    folder: File, threads: Int, joiner: File = File(folder, "joiner.int8.onnx"),
+) : SpeechToText, AutoCloseable {
     private val recognizer = OfflineRecognizer(
         config = OfflineRecognizerConfig(
             modelConfig = OfflineModelConfig(
                 transducer = OfflineTransducerModelConfig(
                     encoder = File(folder, "encoder.int8.onnx").path,
                     decoder = File(folder, "decoder.int8.onnx").path,
-                    joiner = File(folder, "joiner.int8.onnx").path,
+                    joiner = joiner.path,
                 ),
                 tokens = File(folder, "tokens.txt").path,
                 modelType = "nemo_transducer",

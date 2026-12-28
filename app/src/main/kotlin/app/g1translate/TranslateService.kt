@@ -116,11 +116,15 @@ class TranslateService : Service() {
             val models = Models(this)
             val begin = System.nanoTime()
             SileroDetector(models.detectorFile).use { detector ->
-                ParakeetSpeech(models.speechFolder, THREADS).use { speech ->
+                val onlyDutch = if (settings.onlyDutch) models.onlyDutch() else null
+                val speechModel =
+                    if (onlyDutch == null) ParakeetSpeech(models.speechFolder, THREADS)
+                    else ParakeetSpeech(models.speechFolder, THREADS, models.dutchJoiner())
+                speechModel.use { speech ->
                     GoogleTranslator().use { translator ->
                         speech.transcribe(FloatArray(Segmenter.SAMPLE_RATE)) // The first run is slow.
                         translator.translate("Hallo.")
-                        Report.add("engines ready in ${(System.nanoTime() - begin) / 1_000_000} ms, live=$live")
+                        Report.add("engines ready in ${(System.nanoTime() - begin) / 1_000_000} ms, live=$live, only Dutch=${onlyDutch != null}")
                         if (!listening) return
                         val looks = Looks()
                         lateinit var captions: CaptionSource
@@ -139,6 +143,7 @@ class TranslateService : Service() {
                                 Ui.update { it.copy(problem = "Something went wrong: ${e.message}") }
                             },
                             onTiming = { audio, decode, _ -> looks.add(audio, decode) },
+                            filter = { text -> onlyDutch?.keep(text)?.also { if (it.length < text.length) looks.leftOut() } ?: text },
                             onSpeaking = { speaking ->
                                 Live.speaking = speaking
                                 Live.lastSpeech = Live.now()
@@ -161,9 +166,12 @@ class TranslateService : Service() {
 
     private fun onCaption(caption: Caption) {
         Ui.addCaption(caption)
-        if (!listening || caption.english.isBlank()) return
+        if (!listening) return
+        val before = screen.render()
         screen.update(caption)
-        show(screen.render())
+        val after = screen.render()
+        // An empty caption takes words back. It is no reason to keep old text in view for longer.
+        if (caption.english.isNotBlank() || after != before) show(after)
     }
 
     /** How recognition kept up since the last line in the report. */
@@ -173,6 +181,9 @@ class TranslateService : Service() {
         private var tookMs = 0L
         private var longestMs = 0
         private var slowestMs = 0
+        private var foreign = 0
+
+        @Synchronized fun leftOut() { foreign++ }
 
         @Synchronized fun add(audio: Int, took: Int) {
             count++
@@ -185,8 +196,8 @@ class TranslateService : Service() {
         @Synchronized fun summary(): String {
             if (count == 0) return ", nothing to recognise"
             val text = ", recognised $count times, ${tookMs * 1000 / audioMs.coerceAtLeast(1)} ms per second of sound, " +
-                "longest $longestMs ms, slowest $slowestMs ms"
-            count = 0; audioMs = 0; tookMs = 0; longestMs = 0; slowestMs = 0
+                "longest $longestMs ms, slowest $slowestMs ms, other language $foreign times"
+            count = 0; audioMs = 0; tookMs = 0; longestMs = 0; slowestMs = 0; foreign = 0
             return text
         }
     }

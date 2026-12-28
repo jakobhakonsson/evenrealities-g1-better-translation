@@ -53,6 +53,8 @@ class SettingsActivity : AppCompatActivity() {
 
         view.live.isChecked = settings.live
         view.live.setOnCheckedChangeListener { _, on -> settings.live = on }
+        view.onlyDutch.isChecked = settings.onlyDutch
+        view.onlyDutch.setOnCheckedChangeListener { _, on -> settings.onlyDutch = on }
         view.screenOn.isChecked = settings.keepScreenOn
         view.screenOn.setOnCheckedChangeListener { _, on -> settings.keepScreenOn = on }
         view.battery.setOnClickListener { startActivity(batteryQuestion(this)) }

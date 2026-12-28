@@ -10,7 +10,9 @@ import javax.sound.sampled.AudioSystem
  */
 fun main(args: Array<String>) {
     val (folder, detectorFile, threads, mode) = args
-    val model = ParakeetSpeech(File(folder), threads.toInt())
+    // -Djoiner=<file> tries another joiner.
+    val joiner = System.getProperty("joiner")?.let(::File) ?: File(folder, "joiner.int8.onnx")
+    val model = ParakeetSpeech(File(folder), threads.toInt(), joiner)
     val slow = System.getProperty("slow", "1").toDouble()
     val speech = SpeechToText { samples ->
         val start = System.nanoTime()

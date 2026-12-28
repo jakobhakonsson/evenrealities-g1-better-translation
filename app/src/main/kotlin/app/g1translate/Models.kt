@@ -3,6 +3,7 @@ package app.g1translate
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import android.content.Context
+import app.g1translate.core.OnlyDutch
 import app.g1translate.core.ParakeetSpeech
 import app.g1translate.core.Translator
 import com.google.android.gms.tasks.Tasks
@@ -24,6 +25,18 @@ class Models(private val context: Context) {
     val speechFolder = File(context.filesDir, "parakeet-v3-int8")
     private val archive = File(context.filesDir, "parakeet.tar.bz2")
     private val translationMarker = File(context.filesDir, "translation-ready")
+
+    /** The part of the speech model that picks the words, adjusted to prefer Dutch. */
+    fun dutchJoiner(): File {
+        // A new name for every new version of the preference.
+        val out = File(speechFolder, "joiner.dutch1.onnx")
+        val original = File(speechFolder, "joiner.int8.onnx")
+        val preference = context.assets.open("dutch_tokens.bin").use { it.readBytes() }
+        return if (out.exists() || OnlyDutch.steer(original, preference, out)) out
+        else original.also { Report.add("could not steer the speech model to Dutch") }
+    }
+
+    fun onlyDutch() = context.assets.open("dutch_words.txt").bufferedReader().useLines(::OnlyDutch)
 
     val ready: Boolean get() = speechFolder.isDirectory && translationMarker.exists()
 

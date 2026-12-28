@@ -38,6 +38,6 @@ class Transcript : ListAdapter<Caption, Transcript.Row>(Difference) {
     }
 
     companion object {
-        fun text(caption: Caption) = "${caption.english}\n${caption.source}"
+        fun text(caption: Caption) = "${caption.source}\n${caption.english}"
     }
 }

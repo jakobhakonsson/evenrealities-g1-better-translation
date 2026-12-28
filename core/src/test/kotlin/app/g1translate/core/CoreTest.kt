@@ -115,6 +115,25 @@ class CoreTest {
         assertEquals("One. Two.\nThree.", screen.render())
     }
 
+    @Test fun `only sentences in another language are dropped`() {
+        val filter = java.io.File("../app/src/main/assets/dutch_words.txt").useLines { OnlyDutch(it) }
+        for (foreign in listOf(
+            "Can you know?", "I've been lucky.", "Yeah, well.", "Why the year they feel down?", "It understood that.",
+            "O\u00f9 appiez-tu un chat?", "So yeah.", "Yeah.", "No is good.",
+        )) assertEquals("", filter.keep(foreign), foreign)
+        for (dutch in listOf(
+            "Ja.", "Nee.", "Sorry.", "Super!", "Was die man daar?", "Ik ben in de war.", "Wauw dit is so bad!", "De app is down.",
+            "Ik heb een meeting.", "Waarom is het opeens Frans?", "Heb je John gezien?", "Dank je.", "Cool.",
+        )) assertEquals(dutch, filter.keep(dutch))
+        assertEquals("Hoe heb je dat gedaan?", filter.keep("Yeah, they feel down. Hoe heb je dat gedaan?"))
+    }
+
+    @Test fun `an unknown speech model is left alone`() {
+        val file = java.io.File.createTempFile("joiner", ".onnx").apply { writeText("something else"); deleteOnExit() }
+        val out = java.io.File(file.path + ".dutch")
+        assertTrue(!OnlyDutch.steer(file, ByteArray(8), out) && !out.exists())
+    }
+
     @Test fun `sentences split around abbreviations and decimals`() = assertEquals(
         listOf("Dat is dhr. Jansen.", "Hij is er o.a. voor jou!", "Kost 3.50 euro?", "En dan"),
         Sentences.split("Dat is dhr. Jansen. Hij is er o.a. voor jou! Kost 3.50 euro? En dan"),

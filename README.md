@@ -30,5 +30,6 @@ To try recordings (16 kHz mono WAV) on a Linux computer, unpack the speech model
 
 - Speech recognition: NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0), run with sherpa-onnx (Apache-2.0)
 - Speech detection: Silero VAD (MIT)
+- Preference for Dutch: word frequencies from [wordfreq](https://github.com/rspeer/wordfreq) (CC BY-SA 4.0), which also covers `dutch_tokens.bin` and `dutch_words.txt`
 - Translation: Google ML Kit
 - Glasses protocol: Even Realities EvenDemoApp; font widths: MentraOS (Apache-2.0)

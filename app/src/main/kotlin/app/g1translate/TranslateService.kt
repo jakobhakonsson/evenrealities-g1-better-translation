@@ -1,6 +1,5 @@
 package app.g1translate
 
-import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,14 +8,10 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
-import android.os.Process
 import app.g1translate.core.Caption
 import app.g1translate.core.CaptionScreen
 import app.g1translate.core.CaptionSource
@@ -126,8 +121,16 @@ class TranslateService : Service() {
                         speech.transcribe(FloatArray(Segmenter.SAMPLE_RATE)) // The first run is slow.
                         translator.translate("Hallo.")
                         Report.add("engines ready in ${(System.nanoTime() - begin) / 1_000_000} ms, live=$live")
-                        LocalCaptionSource(
-                            detector, speech, translator, live,
+                        if (!listening) return
+                        lateinit var captions: CaptionSource
+                        val microphone = Microphone(this, { listening }, ::onMicrophone) { captions.feed(it) }
+                        captions = LocalCaptionSource(
+                            { window ->
+                                detector.probability(window).also { microphone.speechChance = maxOf(microphone.speechChance, it) }
+                            },
+                            { samples -> Live.recognise { speech.transcribe(samples) } },
+                            { text -> Live.translate { translator.translate(text) } },
+                            live,
                             pauseMs = { settings.pauseMs },
                             onCaption = { caption -> main.post { onCaption(caption) } },
                             onError = { e ->
@@ -135,7 +138,12 @@ class TranslateService : Service() {
                                 Ui.update { it.copy(problem = "Something went wrong: ${e.message}") }
                             },
                             onTiming = { audio, decode, final -> Report.add("audio $audio ms took $decode ms, final=$final") },
-                        ).use(::record)
+                            onSpeaking = { speaking ->
+                                Live.speaking = speaking
+                                Live.lastSpeech = Live.now()
+                            },
+                        )
+                        captions.use { microphone.run() }
                     }
                 }
             }
@@ -144,35 +152,10 @@ class TranslateService : Service() {
         }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun record(captions: CaptionSource) {
-        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
-        val recorder = AudioRecord.Builder()
-            .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setSampleRate(Segmenter.SAMPLE_RATE)
-                    .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
-                    .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
-                    .build(),
-            )
-            .setBufferSizeInBytes(Segmenter.SAMPLE_RATE * Float.SIZE_BYTES)
-            .build()
-        try {
-            recorder.startRecording()
-            check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "another app is using the microphone" }
-            if (!listening) return
-            Ui.update { it.copy(phase = Phase.LISTENING) }
-            main.post { if (listening) show("Listening...") }
-            val buffer = FloatArray(Segmenter.SAMPLE_RATE / 10)
-            while (listening) {
-                val n = recorder.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
-                check(n >= 0) { "the microphone stopped (error $n)" }
-                captions.feed(buffer.copyOf(n))
-            }
-        } finally {
-            recorder.release()
-        }
+    private fun onMicrophone() {
+        Live.startListening()
+        Ui.update { it.copy(phase = Phase.LISTENING) }
+        main.post { if (listening) show("Listening...") }
     }
 
     private fun onCaption(caption: Caption) {

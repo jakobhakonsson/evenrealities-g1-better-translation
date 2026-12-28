@@ -52,6 +52,7 @@ class G1Glasses(
 
     fun show(text: String) = synchronized(lock) {
         wanted = text
+        if (text == shown) Live.unsentSince = 0 else if (Live.unsentSince == 0L) Live.unsentSince = Live.now()
         lock.notifyAll()
     }
 
@@ -65,6 +66,8 @@ class G1Glasses(
         linker.interrupt()
         linker.join(4_000)
         arms.forEach { it.disconnect() }
+        Live.glassesConnected = false
+        Live.unsentSince = 0
     }
 
     private fun bothReady() = left.ready && right.ready
@@ -181,6 +184,7 @@ class G1Glasses(
     )
 
     private fun status(text: String) {
+        Live.glassesConnected = bothReady()
         if (text == lastStatus) return
         lastStatus = text
         onStatus(text, bothReady())
@@ -206,8 +210,13 @@ class G1Glasses(
             if (text != null) {
                 val started = System.nanoTime()
                 val ok = sendToBoth(G1Protocol.text(text, sequence++))
-                if (ok) synchronized(lock) { shown = text }
-                else Report.add("text not confirmed after ${(System.nanoTime() - started) / 1_000_000} ms")
+                val took = (System.nanoTime() - started) / 1_000_000
+                if (ok) synchronized(lock) {
+                    shown = text
+                    Live.unsentSince = if (wanted == shown) 0 else Live.now()
+                }
+                if (!ok) Report.add("text not confirmed after $took ms")
+                else if (took > SLOW_MS) Report.add("glasses took $took ms to confirm text")
                 Thread.sleep(if (ok) settings.updateGapMs.toLong() else 1_000)
             }
             val now = System.nanoTime() / 1_000_000
@@ -442,6 +451,7 @@ class G1Glasses(
         const val PACKET_SIZE_MS = 3_000L
         const val SETTLE_MS = 500L
         const val HEARTBEAT_MS = 8_000L
+        const val SLOW_MS = 700L
         const val REPLY_MS = 1_000L
         const val MAX_UNANSWERED = 5
     }

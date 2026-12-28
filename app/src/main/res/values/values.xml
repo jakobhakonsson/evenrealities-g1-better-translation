@@ -5,4 +5,15 @@
     <string name="any_glasses">Whichever is nearby</string>
     <string name="glasses_number">G1 number %1$s</string>
     <style name="AppTheme" parent="Theme.Material3.DayNight.NoActionBar" />
+    <style name="Stage">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginEnd">4dp</item>
+        <item name="android:background">@drawable/stage</item>
+        <item name="android:gravity">center</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:paddingVertical">8dp</item>
+        <item name="android:textAppearance">?attr/textAppearanceLabelMedium</item>
+    </style>
 </resources>

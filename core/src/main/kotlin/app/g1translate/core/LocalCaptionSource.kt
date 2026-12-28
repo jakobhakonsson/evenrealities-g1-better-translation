@@ -18,6 +18,7 @@ class LocalCaptionSource(
     private val onCaption: (Caption) -> Unit,
     private val onError: (Throwable) -> Unit = {},
     private val onTiming: (audioMs: Int, decodeMs: Int, isFinal: Boolean) -> Unit = { _, _, _ -> },
+    private val onSpeaking: (Boolean) -> Unit = {},
 ) : CaptionSource {
 
     private class Work(val id: Long, val text: String, val isFinal: Boolean)
@@ -56,12 +57,14 @@ class LocalCaptionSource(
         while (true) {
             val chunk = audio.take()
             if (chunk === END) {
+                if (segmenter.activeId != null) onSpeaking(false)
                 segmenter.flush()?.let(::recogniseFinal)
                 return
             }
             split(chunk) { window ->
                 val before = segmenter.activeId
                 val finished = segmenter.add(window, detector.probability(window))
+                if ((before != null) != (segmenter.activeId != null)) onSpeaking(before == null)
                 when {
                     finished != null -> recogniseFinal(finished)
                     // It turned out to be a cough or a click, so take back any live words.

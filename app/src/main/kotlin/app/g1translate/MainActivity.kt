@@ -4,12 +4,17 @@ import android.Manifest.permission.BLUETOOTH_CONNECT
 import android.Manifest.permission.BLUETOOTH_SCAN
 import android.Manifest.permission.POST_NOTIFICATIONS
 import android.Manifest.permission.RECORD_AUDIO
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.os.Build
+import android.net.Uri
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
 import android.view.View
 import android.view.WindowManager
+import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -19,9 +24,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.g1translate.databinding.ActivityMainBinding
+import com.google.android.material.R as MaterialR
+import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -65,10 +73,19 @@ class MainActivity : AppCompatActivity() {
         view.details.setOnClickListener { showLog(view.logScroll.visibility != View.VISIBLE) }
         view.settings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         view.update.setOnClickListener { onUpdateButton() }
+        view.battery.setOnClickListener { askForNoPauses() }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 combine(Ui.state, setup) { ui, setup -> ui to setup }.collect { (ui, setup) -> render(ui, setup) }
+            }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    if (Ui.state.value.phase == Phase.LISTENING) renderLive()
+                    delay(100)
+                }
             }
         }
         lifecycleScope.launch {
@@ -83,6 +100,40 @@ class MainActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean("log", view.logScroll.visibility == View.VISIBLE)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Comes back here after the question about the battery, too.
+        view.battery.visibility = if (models.ready && !mayAlwaysRun()) View.VISIBLE else View.GONE
+    }
+
+    private fun mayAlwaysRun() = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+
+    /** The app needs this to keep hearing with the screen off, and is not in the Play Store, which limits it. */
+    @SuppressLint("BatteryLife")
+    private fun askForNoPauses() =
+        startActivity(Intent(ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.fromParts("package", packageName, null)))
+
+    private fun renderLive() {
+        val now = Live.now()
+        view.headline.text = Live.headline(now)
+        // From a quiet room, around -65 dB, to loud speech close by.
+        view.level.progress = ((Microphone.decibels(Live.level) + 65) * 2).toInt().coerceIn(0, 100)
+        stage(view.stageHear, Live.speaking)
+        stage(view.stageRecognise, Live.recent(Live.recognising, now))
+        stage(view.stageTranslate, Live.recent(Live.translating, now))
+        view.stageGlasses.text = Live.glasses(now)
+        stage(view.stageGlasses, Live.glassesConnected)
+    }
+
+    private fun stage(chip: TextView, on: Boolean) {
+        if (chip.isActivated == on && chip.tag != null) return
+        chip.tag = on
+        chip.isActivated = on
+        chip.setTextColor(
+            MaterialColors.getColor(chip, if (on) MaterialR.attr.colorOnPrimary else MaterialR.attr.colorOnSurfaceVariant),
+        )
     }
 
     private fun showLog(show: Boolean) {
@@ -158,6 +209,9 @@ class MainActivity : AppCompatActivity() {
             ui.phase == Phase.LISTENING -> "Listening. You can turn the screen off."
             else -> "Ready"
         }
+        val listening = ui.phase == Phase.LISTENING
+        view.livePanel.visibility = if (listening) View.VISIBLE else View.GONE
+        view.status.visibility = if (listening && ui.problem == null) View.GONE else View.VISIBLE
         view.glasses.text = ui.glasses
         view.progress.visibility = if (setup.running) View.VISIBLE else View.GONE
         if (setup.running) {
@@ -206,7 +260,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun shareReport() {
         val report = "G1 Translate ${packageManager.getPackageInfo(packageName, 0).versionName}, " +
-            "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}\n\n${Report.text()}"
+            "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, " +
+            "battery limits ${if (mayAlwaysRun()) "off" else "on"}\n\n${Report.text()}"
         startActivity(
             Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report), null),
         )

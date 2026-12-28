@@ -23,6 +23,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import com.google.android.material.slider.Slider
 import java.io.File
 import java.net.InetAddress
@@ -30,7 +31,8 @@ import java.net.ServerSocket
 import kotlin.concurrent.thread
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], qualifiers = "w411dp-h914dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AppTest {
     private val app: Application = RuntimeEnvironment.getApplication()
 
@@ -72,6 +74,44 @@ class AppTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.logScroll).visibility)
         assertTrue(log.text.endsWith("LEFT linking"))
+    }
+
+    @Test fun `the live status explains why nothing appears`() {
+        Live.startListening()
+        val now = Live.now()
+        assertEquals("Listening", Live.headline(now))
+        assertEquals("Listening. No speech for 12 s.", Live.also { it.lastAudio = now + 12_000 }.headline(now + 12_000))
+        Live.speaking = true
+        assertEquals("Hearing speech", Live.headline(now))
+        Live.pausedAt = now
+        Live.pausedMs = 8_700
+        assertEquals("Android paused the app for 9 s. Catching up.", Live.headline(now + 100))
+        Live.lastAudio = now
+        assertEquals("The microphone stopped. Restarting it.", Live.headline(now + 2_000))
+        assertEquals("No glasses", Live.glasses(now))
+    }
+
+    @Test fun `the live status shows while listening`() {
+        pretendInstalled()
+        val activity = open()
+        val panel = activity.findViewById<View>(R.id.livePanel)
+        assertEquals(View.GONE, panel.visibility)
+        assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.battery).visibility)
+        Live.startListening()
+        Live.speaking = true
+        Ui.update { it.copy(phase = Phase.LISTENING) }
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300))
+        assertEquals(View.VISIBLE, panel.visibility)
+        assertEquals("Hearing speech", activity.findViewById<TextView>(R.id.headline).text)
+        assertTrue(activity.findViewById<View>(R.id.stageHear).isActivated)
+        System.getenv("SHOT")?.let { shot(activity, it) }
+    }
+
+    private fun shot(activity: MainActivity, path: String) {
+        val root = activity.window.decorView
+        val picture = android.graphics.Bitmap.createBitmap(root.width, root.height, android.graphics.Bitmap.Config.ARGB_8888)
+        root.draw(android.graphics.Canvas(picture))
+        File(path).outputStream().use { picture.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     @Test fun `captions appear on the phone`() {

@@ -5,11 +5,17 @@ import javax.sound.sampled.AudioSystem
 
 /**
  * Args: model folder, detector file, threads, "live" or "fast", then WAV files (16 kHz mono).
- * "live" plays the files at normal speed. -DpauseMs=600 sets the pause length. Prints Dutch only: Google's translator needs Android.
+ * "live" plays the files at normal speed. -DpauseMs=600 sets the pause length, and -Dslow=3 imitates a
+ * device on which recognition takes 3 times as long. Prints Dutch only: Google's translator needs Android.
  */
 fun main(args: Array<String>) {
     val (folder, detectorFile, threads, mode) = args
-    val speech = ParakeetSpeech(File(folder), threads.toInt())
+    val model = ParakeetSpeech(File(folder), threads.toInt())
+    val slow = System.getProperty("slow", "1").toDouble()
+    val speech = SpeechToText { samples ->
+        val start = System.nanoTime()
+        model.transcribe(samples).also { Thread.sleep(((System.nanoTime() - start) * (slow - 1) / 1e6).toLong()) }
+    }
     val detector = SileroDetector(File(detectorFile))
     for (path in args.drop(4)) {
         val samples = read(File(path))
@@ -31,7 +37,7 @@ fun main(args: Array<String>) {
         source.close()
     }
     detector.close()
-    speech.close()
+    model.close()
 }
 
 private fun read(file: File): FloatArray = AudioSystem.getAudioInputStream(file).use { input ->

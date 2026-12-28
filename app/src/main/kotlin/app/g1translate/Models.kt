@@ -1,5 +1,7 @@
 package app.g1translate
 
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import android.content.Context
 import app.g1translate.core.ParakeetSpeech
 import app.g1translate.core.Translator
@@ -147,7 +149,11 @@ class GoogleTranslator : Translator, AutoCloseable {
         Tasks.await(client.downloadModelIfNeeded(DownloadConditions.Builder().build()))
     }
 
-    override fun translate(text: String): String = Tasks.await(client.translate(text))
+    override fun translate(text: String): String = try {
+        Tasks.await(client.translate(text), 10, TimeUnit.SECONDS)
+    } catch (e: TimeoutException) {
+        throw IllegalStateException("the translator took too long", e)
+    }
 
     override fun close() = client.close()
 }

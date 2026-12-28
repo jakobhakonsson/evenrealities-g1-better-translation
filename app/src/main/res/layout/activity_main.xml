@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -19,6 +20,60 @@
         android:layout_marginTop="8dp"
         android:accessibilityLiveRegion="polite"
         android:textAppearance="?attr/textAppearanceBodyLarge" />
+
+    <LinearLayout
+        android:id="@+id/livePanel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/headline"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minLines="1"
+            android:textAppearance="?attr/textAppearanceTitleMedium" />
+
+        <com.google.android.material.progressindicator.LinearProgressIndicator
+            android:id="@+id/level"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:contentDescription="Microphone level"
+            android:max="100"
+            app:trackStopIndicatorSize="0dp"
+            app:trackThickness="8dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="4dp"
+            android:baselineAligned="false">
+
+            <TextView
+                android:id="@+id/stageHear"
+                style="@style/Stage"
+                android:text="Hearing" />
+
+            <TextView
+                android:id="@+id/stageRecognise"
+                style="@style/Stage"
+                android:text="Recognising" />
+
+            <TextView
+                android:id="@+id/stageTranslate"
+                style="@style/Stage"
+                android:text="Translating" />
+
+            <TextView
+                android:id="@+id/stageGlasses"
+                style="@style/Stage"
+                android:text="No glasses" />
+        </LinearLayout>
+    </LinearLayout>
 
     <TextView
         android:id="@+id/glasses"
@@ -72,6 +127,14 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="Test glasses" />
+
+    <Button
+        android:id="@+id/battery"
+        style="@style/Widget.Material3.Button.TonalButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Stop Android from pausing the app"
+        android:visibility="gone" />
 
     <com.google.android.material.materialswitch.MaterialSwitch
         android:id="@+id/live"

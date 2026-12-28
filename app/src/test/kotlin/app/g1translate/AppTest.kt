@@ -120,13 +120,21 @@ class AppTest {
     @Test fun `the live status shows while listening`() {
         pretendInstalled()
         val activity = open()
+        val loading = activity.findViewById<View>(R.id.loading)
+        assertEquals(View.GONE, loading.visibility)
+        Ui.update { it.copy(phase = Phase.STARTING) }
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300))
+        assertEquals(View.VISIBLE, loading.visibility)
+        System.getenv("SHOT")?.let { shot(activity, "$it/loading.png") }
         val panel = activity.findViewById<View>(R.id.livePanel)
         assertEquals(View.GONE, panel.visibility)
         Live.startListening()
         Live.speaking = true
+        Live.level = 0.05f
         Ui.update { it.copy(phase = Phase.LISTENING) }
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300))
         assertEquals(View.VISIBLE, panel.visibility)
+        assertEquals(View.GONE, loading.visibility)
         assertEquals("Hearing speech", activity.findViewById<TextView>(R.id.headline).text)
         System.getenv("SHOT")?.let { folder ->
             Ui.update { it.copy(glasses = Link.CONNECTED) }

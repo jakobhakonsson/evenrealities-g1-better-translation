@@ -22,6 +22,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.RecyclerView
 import app.g1translate.databinding.ActivityMainBinding
+import com.google.android.material.R as MaterialR
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -153,7 +155,7 @@ class MainActivity : AppCompatActivity() {
         val now = Live.now()
         view.headline.text = Live.headline(now)
         // From a quiet room, around -65 dB, to loud speech close by.
-        view.level.progress = ((Microphone.decibels(Live.level) + 65) * 2).toInt().coerceIn(0, 100)
+        view.level.level = (Microphone.decibels(Live.level) + 65) / 50
     }
 
     private fun showLog(show: Boolean) {
@@ -245,11 +247,15 @@ class MainActivity : AppCompatActivity() {
             setup.step.isNotEmpty() -> setup.step
             !models.speechFolder.isDirectory -> "First, choose your languages. Then download them with speech recognition (about 550 MB, use Wi-Fi). After that, no internet is needed."
             !ready -> "$missing is not on this phone yet (about 30 MB for each language)."
-            ui.phase == Phase.STARTING -> "Getting ready"
+            ui.phase == Phase.STARTING -> "Getting ready to listen. One moment."
             ui.phase == Phase.LISTENING -> "Listening. You can turn the screen off."
             else -> "Ready"
         }
+        view.status.setTextColor(
+            MaterialColors.getColor(view.status, if (ui.problem != null) MaterialR.attr.colorError else MaterialR.attr.colorPrimary),
+        )
         val listening = ui.phase == Phase.LISTENING
+        view.loading.visibility = if (ui.phase == Phase.STARTING) View.VISIBLE else View.GONE
         view.livePanel.visibility = if (listening) View.VISIBLE else View.GONE
         view.status.visibility = if (listening && ui.problem == null) View.GONE else View.VISIBLE
         val failed = ui.glasses == Link.FAILED

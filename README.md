@@ -1,6 +1,22 @@
 # G1 Translate
 
-Android app that listens with the phone's microphone, translates on the phone, and shows it on Even Realities G1 glasses. No internet needed after the first setup.
+This is an app I vibe coded to improve the Even Realities G1 translation capabilities. Currently, only the G2 allows using the phone's microphone to capture audio. This app brings that functionality to G1.
+
+Put your phone near whoever is talking, and the translation shows up on your glasses while they speak. You also get the original and the translation on your phone.
+
+**The good stuff**
+- Listens to 25 European languages and translates into 41.
+- Runs on your phone. Once you've downloaded your languages, you don't need internet, and what people say isn't sent to an online service.
+- Keeps going with the screen off.
+
+**The not so good stuff**
+- It likes one person talking at a time. A noisy dinner table will confuse it.
+- Some languages work a lot better than others.
+- It's a hobby project, not made or supported by Even Realities, so expect some rough edges.
+
+**Try it**
+
+You need G1 glasses and a phone with Android 13 or newer, with about 1.3 GB free for the setup. Download the APK from the [`apk` branch](https://github.com/jakobhakonsson/evenrealities-g1-better-translation/tree/apk) and open it on your phone. After that, the app tells you when there's a new version.
 
 ## How it works
 

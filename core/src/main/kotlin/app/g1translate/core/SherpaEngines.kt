@@ -28,12 +28,13 @@ class ParakeetSpeech(folder: File, threads: Int) : SpeechToText, AutoCloseable {
         ),
     )
 
-    override fun transcribe(samples: FloatArray): String {
+    override fun transcribe(samples: FloatArray): List<Word> {
         val stream = recognizer.createStream()
         try {
             stream.acceptWaveform(samples, Segmenter.SAMPLE_RATE)
             recognizer.decode(stream)
-            return recognizer.getResult(stream).text
+            val result = recognizer.getResult(stream)
+            return words(result.tokens, result.timestamps, result.durations)
         } finally {
             stream.release()
         }
@@ -42,6 +43,20 @@ class ParakeetSpeech(folder: File, threads: Int) : SpeechToText, AutoCloseable {
     override fun close() = recognizer.release()
 
     companion object {
+        /** Joins word pieces. A piece that starts a word starts with a space. */
+        internal fun words(tokens: Array<String>, starts: FloatArray, durations: FloatArray): List<Word> {
+            val out = mutableListOf<Word>()
+            for ((i, token) in tokens.withIndex()) {
+                val text = token.replace('\u2581', ' ')
+                val start = (starts[i] * 1000).toInt()
+                val end = start + ((durations.getOrNull(i) ?: 0.08f) * 1000).toInt()
+                val last = out.lastOrNull()
+                if (last == null || text.startsWith(' ')) out += Word(text.trim(), start, end)
+                else out[out.lastIndex] = last.copy(text = last.text + text, endMs = end)
+            }
+            return out.filter { it.text.isNotEmpty() }
+        }
+
         val FILES = listOf(
             "encoder.int8.onnx", "encoder.int8.weights", "decoder.int8.onnx", "joiner.int8.onnx",
             "tokens.txt", "ort.config",

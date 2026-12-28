@@ -2,9 +2,11 @@ package app.g1translate.core
 
 /**
  * One utterance. The same [id] is sent repeatedly while the person is still talking;
- * the last one has [isFinal] set.
+ * the last one has [isFinal] set. With [continues], the speaker went straight on from the caption before.
  */
-data class Caption(val id: Long, val source: String, val english: String, val isFinal: Boolean)
+data class Caption(
+    val id: Long, val source: String, val english: String, val isFinal: Boolean, val continues: Boolean = false,
+)
 
 /**
  * Turns microphone audio into English captions. This is the seam for swapping engines:
@@ -18,8 +20,11 @@ interface CaptionSource : AutoCloseable {
     override fun close()
 }
 
+/** A recognised word and where it is in the audio. */
+data class Word(val text: String, val startMs: Int, val endMs: Int)
+
 fun interface SpeechToText {
-    fun transcribe(samples: FloatArray): String
+    fun transcribe(samples: FloatArray): List<Word>
 }
 
 fun interface VoiceDetector {

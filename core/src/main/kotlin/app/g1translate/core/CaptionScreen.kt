@@ -11,13 +11,23 @@ class CaptionScreen(private val lines: () -> Int = { G1Text.LINES }) {
             at >= 0 -> if (!captions[at].isFinal || caption.isFinal) captions[at] = caption
             else -> captions.addLast(caption)
         }
-        while (captions.size > G1Text.LINES) captions.removeFirst()
+        while (captions.size > KEEP) captions.removeFirst()
     }
 
     fun clear() = captions.clear()
 
-    fun render(): String = captions
-        .flatMap { G1Text.wrap(it.english) }
-        .takeLast(lines())
-        .joinToString("\n")
+    /** Speech without a pause runs on as one paragraph. After a pause, a new line starts. */
+    fun render(): String {
+        val paragraphs = mutableListOf<String>()
+        for (caption in captions) {
+            if (caption.continues && paragraphs.isNotEmpty()) paragraphs[paragraphs.lastIndex] += " " + caption.english
+            else paragraphs += caption.english
+        }
+        return paragraphs.flatMap(G1Text::wrap).takeLast(lines()).joinToString("\n")
+    }
+
+    private companion object {
+        /** Well over a full screen, so that dropping the oldest never moves the lines in view. */
+        const val KEEP = 30
+    }
 }

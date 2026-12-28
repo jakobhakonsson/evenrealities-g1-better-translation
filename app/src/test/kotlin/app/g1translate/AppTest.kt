@@ -10,6 +10,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.TextView
 import org.robolectric.RuntimeEnvironment
+import androidx.recyclerview.widget.RecyclerView
 import app.g1translate.core.Caption
 import app.g1translate.core.ParakeetSpeech
 import org.junit.After
@@ -24,6 +25,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 import com.google.android.material.slider.Slider
 import java.io.File
 import java.net.InetAddress
@@ -63,6 +65,18 @@ class AppTest {
         shadowOf(app).grantPermissions(BLUETOOTH_SCAN, BLUETOOTH_CONNECT, RECORD_AUDIO, POST_NOTIFICATIONS)
         button.performClick()
         assertEquals(TranslateService.ACTION_LISTEN, shadowOf(app).nextStartedService.action)
+
+        // The first time, it explains why Android should not pause the app, and then lets Android ask.
+        val dialog = ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        assertTrue(dialog.isShowing)
+        System.getenv("SHOT")?.let { shadowOf(Looper.getMainLooper()).idle(); shot(dialog.window!!.decorView, "$it/dialog.png") }
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(
+            android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            shadowOf(activity).nextStartedActivityForResult.intent.action,
+        )
+        assertTrue(Settings(app).askedAboutBattery)
     }
 
     @Test fun `the connection log opens and follows along`() {
@@ -88,7 +102,6 @@ class AppTest {
         assertEquals("Android paused the app for 9 s. Catching up.", Live.headline(now + 100))
         Live.lastAudio = now
         assertEquals("The microphone stopped. Restarting it.", Live.headline(now + 2_000))
-        assertEquals("No glasses", Live.glasses(now))
     }
 
     @Test fun `the live status shows while listening`() {
@@ -96,19 +109,30 @@ class AppTest {
         val activity = open()
         val panel = activity.findViewById<View>(R.id.livePanel)
         assertEquals(View.GONE, panel.visibility)
-        assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.battery).visibility)
         Live.startListening()
         Live.speaking = true
         Ui.update { it.copy(phase = Phase.LISTENING) }
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300))
         assertEquals(View.VISIBLE, panel.visibility)
         assertEquals("Hearing speech", activity.findViewById<TextView>(R.id.headline).text)
-        assertTrue(activity.findViewById<View>(R.id.stageHear).isActivated)
-        System.getenv("SHOT")?.let { shot(activity, it) }
+        System.getenv("SHOT")?.let { folder ->
+            Ui.update { it.copy(glasses = "Glasses: connected") }
+            Ui.addCaption(Caption(0, "Heb je het makkelijk gevonden?", "Did you find it easily?", true))
+            Ui.addCaption(Caption(1, "Wil je iets drinken? Ik heb net koffie gezet.", "Would you like something to drink? I just made", false))
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300))
+            shot(activity, "$folder/main.png")
+            shot(Robolectric.buildActivity(SettingsActivity::class.java).setup().get(), "$folder/settings.png")
+            org.robolectric.RuntimeEnvironment.setQualifiers("+night")
+            Ui.update { it.copy(phase = Phase.IDLE, glasses = "Glasses: not found nearby. Take them out of the case, force stop the Even app, and switch Bluetooth off and on.") }
+            val dark = open()
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300))
+            shot(dark, "$folder/dark.png")
+        }
     }
 
-    private fun shot(activity: MainActivity, path: String) {
-        val root = activity.window.decorView
+    private fun shot(activity: android.app.Activity, path: String) = shot(activity.window.decorView, path)
+
+    private fun shot(root: View, path: String) {
         val picture = android.graphics.Bitmap.createBitmap(root.width, root.height, android.graphics.Bitmap.Config.ARGB_8888)
         root.draw(android.graphics.Canvas(picture))
         File(path).outputStream().use { picture.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
@@ -121,7 +145,36 @@ class AppTest {
         Ui.addCaption(Caption(0, "Hallo.", "Hello.", true))
         Ui.addCaption(Caption(1, "", "", true))
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("Hello.\nHallo.", activity.findViewById<TextView>(R.id.transcript).text.toString())
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200))
+        assertEquals(1, activity.findViewById<RecyclerView>(R.id.transcript).childCount)
+        assertEquals("Hello.", activity.findViewById<TextView>(R.id.english).text.toString())
+        assertEquals("Hallo.", activity.findViewById<TextView>(R.id.dutch).text.toString())
+        assertEquals("sharing is for afterwards", View.VISIBLE, activity.findViewById<View>(R.id.after).visibility)
+    }
+
+    @Test fun `the transcript stays at the newest text unless scrolled up`() {
+        pretendInstalled()
+        fun idle() = shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100))
+        for (i in 0L..60L) Ui.addCaption(Caption(i, "Zin $i.", "Sentence $i.", true))
+        val activity = open()
+        idle()
+        val list = activity.findViewById<RecyclerView>(R.id.transcript)
+        val newest = activity.findViewById<View>(R.id.newest)
+        fun atEnd() = list.childCount > 0 && !list.canScrollVertically(1)
+        fun firstRow() = list.getChildAdapterPosition(list.getChildAt(0)) to list.getChildAt(0).top
+        assertTrue("opens at the end", list.canScrollVertically(-1) && atEnd())
+        Ui.addCaption(Caption(61, "Nog een.", "Another.", true)); idle()
+        assertTrue("follows new text", atEnd())
+        Ui.addCaption(Caption(61, "Nog een. ".repeat(60), "Another. ".repeat(60), true)); idle()
+        assertTrue("follows text that grows", atEnd())
+        list.scrollBy(0, -3000); idle()
+        val reading = firstRow()
+        Ui.addCaption(Caption(62, "Nog een.", "Another.", true)); idle()
+        assertEquals("leaves a reader alone", reading, firstRow())
+        assertEquals(View.VISIBLE, newest.visibility)
+        newest.performClick(); idle()
+        assertTrue("goes back", atEnd())
+        assertEquals(View.GONE, newest.visibility)
     }
 
     @Test fun `the service runs a glasses test and stops cleanly`() {

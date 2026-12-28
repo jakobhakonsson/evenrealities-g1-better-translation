@@ -12,6 +12,15 @@ class Settings(context: Context) {
         get() = store.getBoolean("live", true)
         set(value) = store.edit().putBoolean("live", value).apply()
 
+    var askedAboutBattery: Boolean
+        get() = store.getBoolean("askedAboutBattery", false)
+        set(value) = store.edit().putBoolean("askedAboutBattery", value).apply()
+
+    /** Recognition ran at about half speed with the screen off on the one phone measured so far. */
+    var keepScreenOn: Boolean
+        get() = store.getBoolean("keepScreenOn", true)
+        set(value) = store.edit().putBoolean("keepScreenOn", value).apply()
+
     /** The number of the glasses to use, such as 55 in "Even G1_55_L_1A2B3C", or null for any. */
     var pair: String?
         get() = store.getString("pair", null)

@@ -21,7 +21,7 @@ class LocalCaptionSource(
     private val onSpeaking: (Boolean) -> Unit = {},
 ) : CaptionSource {
 
-    private class Work(val id: Long, val text: String, val isFinal: Boolean)
+    private class Work(val id: Long, val text: String, val isFinal: Boolean, val continues: Boolean)
 
     private val audio = LinkedBlockingQueue<FloatArray>()
     private val lock = Object()
@@ -36,6 +36,9 @@ class LocalCaptionSource(
     private var decodedSamples = 0
     private var lastDecodeMs = 0
     private var pending = FloatArray(0)
+
+    /** How many captions in a row the speaker has gone on for without a pause. */
+    private var chain = 0
     private val sentenceCache = object : LinkedHashMap<String, String>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > 100
     }
@@ -68,7 +71,7 @@ class LocalCaptionSource(
                 when {
                     finished != null -> recogniseFinal(finished)
                     // It turned out to be a cough or a click, so take back any live words.
-                    before != null && segmenter.activeId != before -> submit(Work(before, "", true))
+                    before != null && segmenter.activeId != before -> submit(before, "", isFinal = true)
                 }
             }
             // Only spend time on unfinished speech when no newer audio is waiting.
@@ -93,27 +96,60 @@ class LocalCaptionSource(
             stable = StableText()
             decodedSamples = 0
         }
+        // When someone falls silent, look once more straight away. If they stay silent, that was the
+        // last word on it, and the text is ready the moment the pause is long enough.
+        val pausing = segmenter.activeSamples - segmenter.activeSpeechEnd >= SETTLED_SAMPLES && !settled(segmenter.activeSpeechEnd)
         val newMs = (segmenter.activeSamples - decodedSamples) * 1000L / Segmenter.SAMPLE_RATE
-        // Leaves the processor idle at least a third of the time, to limit heat on slower phones.
-        if (newMs < maxOf(MIN_LIVE_STEP_MS, lastDecodeMs * 3 / 2)) return
+        // Leaves the processor idle some of the time, to limit heat on slower phones.
+        if (!pausing && newMs < maxOf(MIN_LIVE_STEP_MS, lastDecodeMs * 5 / 4)) return
         decodedSamples = segmenter.activeSamples
-        val text = stable.update(recognise(segmenter.snapshot(), isFinal = false))
-        if (text.isNotEmpty()) submit(Work(id, text, false))
+        val text = stable.update(
+            recognise(segmenter.snapshot(), isFinal = false), segmenter.activeSamples / (Segmenter.SAMPLE_RATE / 1000),
+        )
+        if (text.isNotEmpty() && !finishStart(id)) submit(id, text, isFinal = false)
     }
+
+    /**
+     * Every look at unfinished speech starts from its beginning, so it gets slower and slower while
+     * nobody pauses. This finishes the first sentences as soon as they are certain.
+     */
+    private fun finishStart(id: Long): Boolean {
+        val ms = segmenter.activeSamples / (Segmenter.SAMPLE_RATE / 1000)
+        if (ms < CUT_AFTER_MS) return false
+        val count = stable.cut(anywhere = ms >= CUT_ANYWHERE_AFTER_MS)
+        if (count == 0) return false
+        val dropped = segmenter.dropStart(stable.latest[count - 1].endMs, stable.latest[count].startMs)
+        submit(id, text(stable.drop(count, dropped)), isFinal = true)
+        chain = (chain + 1) % MAX_CHAIN
+        decodedSamples -= dropped * (Segmenter.SAMPLE_RATE / 1000)
+        liveId = segmenter.activeId
+        if (stable.text.isNotEmpty()) submit(liveId!!, stable.text, isFinal = false)
+        return true
+    }
+
+    /** Whether the last look included all speech up to [speechEnd] and a bit of the silence after it. */
+    private fun settled(speechEnd: Int) = decodedSamples >= speechEnd + SETTLED_SAMPLES
+
+    private fun text(words: List<Word>) = words.joinToString(" ") { it.text }
 
     private fun recogniseFinal(utterance: Segmenter.Utterance) {
-        submit(Work(utterance.id, recognise(utterance.samples, isFinal = true), true))
+        val known = utterance.id == liveId && settled(utterance.speechEnd)
+        val words = if (known) stable.latest else recognise(utterance.samples, isFinal = true)
+        submit(utterance.id, text(words), isFinal = true)
+        // Cut off in the middle of speech, or ended by a pause?
+        chain = if (segmenter.activeId != null) (chain + 1) % MAX_CHAIN else 0
     }
 
-    private fun recognise(samples: FloatArray, isFinal: Boolean): String {
+    private fun recognise(samples: FloatArray, isFinal: Boolean): List<Word> {
         val start = System.nanoTime()
-        val text = speech.transcribe(samples).trim()
+        val words = speech.transcribe(samples)
         lastDecodeMs = ((System.nanoTime() - start) / 1_000_000).toInt()
         onTiming(samples.size / (Segmenter.SAMPLE_RATE / 1000), lastDecodeMs, isFinal)
-        return text
+        return words
     }
 
-    private fun submit(work: Work) = synchronized(lock) {
+    private fun submit(id: Long, text: String, isFinal: Boolean) = synchronized(lock) {
+        val work = Work(id, text, isFinal, chain > 0)
         if (work.isFinal) {
             finals.addLast(work)
             if ((latestLive?.id ?: Long.MAX_VALUE) <= work.id) latestLive = null
@@ -134,7 +170,7 @@ class LocalCaptionSource(
                 while (finals.isEmpty() && latestLive == null && !listeningDone) lock.wait()
                 finals.removeFirstOrNull() ?: latestLive.also { latestLive = null }
             } ?: return
-            guarded { onCaption(Caption(work.id, work.text, translate(work), work.isFinal)) }
+            guarded { onCaption(Caption(work.id, work.text, translate(work), work.isFinal, work.continues)) }
         }
     }
 
@@ -159,5 +195,9 @@ class LocalCaptionSource(
     private companion object {
         val END = FloatArray(0)
         const val MIN_LIVE_STEP_MS = 600
+        const val CUT_AFTER_MS = 3_000
+        const val CUT_ANYWHERE_AFTER_MS = 7_000
+        const val SETTLED_SAMPLES = 6 * Segmenter.WINDOW
+        const val MAX_CHAIN = 6
     }
 }

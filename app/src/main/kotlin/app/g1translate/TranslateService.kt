@@ -122,8 +122,9 @@ class TranslateService : Service() {
                         translator.translate("Hallo.")
                         Report.add("engines ready in ${(System.nanoTime() - begin) / 1_000_000} ms, live=$live")
                         if (!listening) return
+                        val looks = Looks()
                         lateinit var captions: CaptionSource
-                        val microphone = Microphone(this, { listening }, ::onMicrophone) { captions.feed(it) }
+                        val microphone = Microphone(this, { listening }, ::onMicrophone, looks::summary) { captions.feed(it) }
                         captions = LocalCaptionSource(
                             { window ->
                                 detector.probability(window).also { microphone.speechChance = maxOf(microphone.speechChance, it) }
@@ -137,7 +138,7 @@ class TranslateService : Service() {
                                 Report.add("engine error", e)
                                 Ui.update { it.copy(problem = "Something went wrong: ${e.message}") }
                             },
-                            onTiming = { audio, decode, final -> Report.add("audio $audio ms took $decode ms, final=$final") },
+                            onTiming = { audio, decode, _ -> looks.add(audio, decode) },
                             onSpeaking = { speaking ->
                                 Live.speaking = speaking
                                 Live.lastSpeech = Live.now()
@@ -163,6 +164,31 @@ class TranslateService : Service() {
         if (!listening || caption.english.isBlank()) return
         screen.update(caption)
         show(screen.render())
+    }
+
+    /** How recognition kept up since the last line in the report. */
+    private class Looks {
+        private var count = 0
+        private var audioMs = 0L
+        private var tookMs = 0L
+        private var longestMs = 0
+        private var slowestMs = 0
+
+        @Synchronized fun add(audio: Int, took: Int) {
+            count++
+            audioMs += audio
+            tookMs += took
+            longestMs = maxOf(longestMs, audio)
+            slowestMs = maxOf(slowestMs, took)
+        }
+
+        @Synchronized fun summary(): String {
+            if (count == 0) return ", nothing to recognise"
+            val text = ", recognised $count times, ${tookMs * 1000 / audioMs.coerceAtLeast(1)} ms per second of sound, " +
+                "longest $longestMs ms, slowest $slowestMs ms"
+            count = 0; audioMs = 0; tookMs = 0; longestMs = 0; slowestMs = 0
+            return text
+        }
     }
 
     private fun goForeground(microphone: Boolean) {

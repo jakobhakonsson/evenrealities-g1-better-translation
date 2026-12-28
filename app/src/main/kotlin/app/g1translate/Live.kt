@@ -52,16 +52,11 @@ object Live {
         now - lastAudio > Microphone.STALL_MS -> "The microphone stopped. Restarting it."
         silenced -> "Another app is using the microphone."
         pausedAt != 0L && now - pausedAt < 8_000 -> "Android paused the app for ${(pausedMs + 500) / 1000} s. Catching up."
+        unsentSince != 0L && glassesConnected && now - unsentSince > 3_000 -> "The glasses are not answering"
         speaking -> "Hearing speech"
         recent(recognising, now) || recent(translating, now) -> "Translating"
         now - lastSpeech < 5_000 -> "Listening"
         else -> "Listening. No speech for ${(now - lastSpeech) / 1000} s."
-    }
-
-    fun glasses(now: Long = now()): String = when {
-        !glassesConnected -> "No glasses"
-        unsentSince != 0L && now - unsentSince > 400 -> "Sending"
-        else -> "On glasses"
     }
 
     private const val GLOW_MS = 400L

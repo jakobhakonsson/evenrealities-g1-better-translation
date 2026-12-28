@@ -14,7 +14,8 @@ class Segmenter(
     private val shortPauseAfterSeconds: Float = 7f,
     private val maxSeconds: Float = 14f,
 ) {
-    class Utterance(val id: Long, val samples: FloatArray)
+    /** [speechEnd] is the number of samples up to the end of the last speech. */
+    class Utterance(val id: Long, val samples: FloatArray, val speechEnd: Int)
 
     private val windows = ArrayList<FloatArray>()
     private val probabilities = ArrayList<Float>()
@@ -28,6 +29,9 @@ class Segmenter(
 
     /** Samples in the utterance in progress. */
     val activeSamples: Int get() = windows.size * WINDOW
+
+    /** Samples up to the end of the last speech so far. */
+    val activeSpeechEnd: Int get() = (windows.size - silentWindows) * WINDOW
 
     /** Adds one window and returns an utterance if this window completed it. */
     fun add(window: FloatArray, probability: Float): Utterance? {
@@ -63,6 +67,21 @@ class Segmenter(
 
     fun snapshot(): FloatArray = concat(windows, windows.size)
 
+    /**
+     * Drops the start of the utterance in progress, once its words are certain. Cuts at the quietest
+     * window from [fromMs] to [toMs]. The rest gets a new id. Returns how much was dropped, in ms.
+     */
+    fun dropStart(fromMs: Int, toMs: Int): Int {
+        val from = (fromMs / WINDOW_MS).coerceIn(1, windows.size - 1)
+        val to = (toMs / WINDOW_MS).coerceIn(from, windows.size - 1)
+        val cut = (from..to).minBy { at -> windows[at].sumOf { (it * it).toDouble() } }
+        windows.subList(0, cut).clear()
+        probabilities.subList(0, cut).clear()
+        speechWindows = probabilities.count { it >= startThreshold }
+        activeId = nextId++
+        return cut * WINDOW_MS
+    }
+
     /** Ends the utterance in progress, for example when listening stops. */
     fun flush(): Utterance? = if (activeId == null) null else finish(windows.size)
 
@@ -72,6 +91,7 @@ class Segmenter(
         val tailProbabilities = probabilities.subList(end, probabilities.size).toList()
         val spoken = speechWindows
         val samples = concat(windows, end)
+        val speechEnd = minOf(activeSpeechEnd, samples.size)
         windows.clear()
         probabilities.clear()
         silentWindows = 0
@@ -84,7 +104,7 @@ class Segmenter(
             probabilities += tailProbabilities
             speechWindows = tailProbabilities.count { it >= startThreshold }
         }
-        return if (spoken < MIN_SPEECH_WINDOWS) null else Utterance(id, samples)
+        return if (spoken < MIN_SPEECH_WINDOWS) null else Utterance(id, samples, speechEnd)
     }
 
     private fun quietestRecentWindow(): Int {

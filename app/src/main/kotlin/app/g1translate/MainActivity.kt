@@ -4,17 +4,11 @@ import android.Manifest.permission.BLUETOOTH_CONNECT
 import android.Manifest.permission.BLUETOOTH_SCAN
 import android.Manifest.permission.POST_NOTIFICATIONS
 import android.Manifest.permission.RECORD_AUDIO
-import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
-import android.os.Build
-import android.net.Uri
 import android.os.Bundle
-import android.os.PowerManager
-import android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
 import android.view.View
 import android.view.WindowManager
-import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -23,12 +17,9 @@ import androidx.core.view.updatePadding
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.recyclerview.widget.RecyclerView
 import app.g1translate.databinding.ActivityMainBinding
-import com.google.android.material.R as MaterialR
-import com.google.android.material.color.MaterialColors
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -39,6 +30,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var view: ActivityMainBinding
     private val models by lazy { Models(applicationContext) }
     private val settings by lazy { Settings(this) }
+    private val transcript = Transcript()
+    private var following = true
     private var afterPermission: (() -> Unit)? = null
 
     private val askPermission = registerForActivityResult(RequestMultiplePermissions()) {
@@ -62,18 +55,28 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
-        view.live.isChecked = settings.live
-        view.live.setOnCheckedChangeListener { _, on -> settings.live = on }
         view.main.setOnClickListener { onMainButton() }
         view.test.setOnClickListener {
             withPermissions(forListening = false) { start(TranslateService.ACTION_TEST) }
         }
-        view.log.setOnClickListener { shareReport() }
         showLog(savedInstanceState?.getBoolean("log") ?: false)
         view.details.setOnClickListener { showLog(view.logScroll.visibility != View.VISIBLE) }
         view.settings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
-        view.update.setOnClickListener { onUpdateButton() }
-        view.battery.setOnClickListener { askForNoPauses() }
+        view.transcript.adapter = transcript
+        view.transcript.itemAnimator = null
+        // Stays at the newest text, until someone scrolls up to read.
+        view.transcript.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(list: RecyclerView, dx: Int, dy: Int) {
+                if (!list.canScrollVertically(1)) follow(true) else if (dy < 0) follow(false)
+            }
+        })
+        view.transcript.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            // Only for a new size: scrolling causes a layout as well, and would go round in circles.
+            if (following && bottom - top != oldBottom - oldTop) toNewest()
+        }
+        view.clear.setOnClickListener { Ui.update { it.copy(captions = emptyList()) } }
+        view.share.setOnClickListener { shareTranscript() }
+        view.newest.setOnClickListener { follow(true); toNewest() }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -89,7 +92,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) { Updates.state.collect(::renderUpdate) }
+            repeatOnLifecycle(Lifecycle.State.STARTED) { Updates.state.collect { view.updateDot.visibility = if (it is Updates.State.Available) View.VISIBLE else View.GONE } }
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { Report.count.collect { renderLog() } }
@@ -102,43 +105,44 @@ class MainActivity : AppCompatActivity() {
         outState.putBoolean("log", view.logScroll.visibility == View.VISIBLE)
     }
 
-    override fun onResume() {
-        super.onResume()
-        // Comes back here after the question about the battery, too.
-        view.battery.visibility = if (models.ready && !mayAlwaysRun()) View.VISIBLE else View.GONE
+    private fun follow(on: Boolean) {
+        following = on
+        view.newest.visibility = if (on) View.GONE else View.VISIBLE
     }
 
-    private fun mayAlwaysRun() = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+    /** Posted, because a list cannot scroll while it is being laid out. */
+    private fun toNewest() = view.transcript.post {
+        // Far more than needed, because the last row can be taller than the list.
+        if (transcript.itemCount > 0) {
+            view.transcript.scrollToPosition(transcript.itemCount - 1)
+            view.transcript.post { view.transcript.scrollBy(0, 100_000) }
+        }
+    }
 
-    /** The app needs this to keep hearing with the screen off, and is not in the Play Store, which limits it. */
-    @SuppressLint("BatteryLife")
-    private fun askForNoPauses() =
-        startActivity(Intent(ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.fromParts("package", packageName, null)))
+    private fun shareTranscript() = startActivity(
+        Intent.createChooser(
+            Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, Ui.state.value.captions.joinToString("\n\n", transform = Transcript::text)),
+            null,
+        ),
+    )
+
+    override fun onStart() {
+        super.onStart()
+        follow(true)
+        toNewest()
+    }
 
     private fun renderLive() {
         val now = Live.now()
         view.headline.text = Live.headline(now)
         // From a quiet room, around -65 dB, to loud speech close by.
         view.level.progress = ((Microphone.decibels(Live.level) + 65) * 2).toInt().coerceIn(0, 100)
-        stage(view.stageHear, Live.speaking)
-        stage(view.stageRecognise, Live.recent(Live.recognising, now))
-        stage(view.stageTranslate, Live.recent(Live.translating, now))
-        view.stageGlasses.text = Live.glasses(now)
-        stage(view.stageGlasses, Live.glassesConnected)
-    }
-
-    private fun stage(chip: TextView, on: Boolean) {
-        if (chip.isActivated == on && chip.tag != null) return
-        chip.tag = on
-        chip.isActivated = on
-        chip.setTextColor(
-            MaterialColors.getColor(chip, if (on) MaterialR.attr.colorOnPrimary else MaterialR.attr.colorOnSurfaceVariant),
-        )
     }
 
     private fun showLog(show: Boolean) {
         view.logScroll.visibility = if (show) View.VISIBLE else View.GONE
-        view.details.text = if (show) "Hide connection log" else "Show connection log"
+        view.details.text = if (show) "Hide log" else "Show log"
         renderLog()
     }
 
@@ -152,36 +156,33 @@ class MainActivity : AppCompatActivity() {
         when {
             !models.ready -> startSetup()
             Ui.state.value.phase != Phase.IDLE -> stopService(TranslateService.intent(this, TranslateService.ACTION_STOP))
-            else -> withPermissions(forListening = true) { start(TranslateService.ACTION_LISTEN) }
+            else -> withPermissions(forListening = true) {
+                start(TranslateService.ACTION_LISTEN)
+                // Once, at the moment it starts to matter. It is in the settings, too.
+                if (!settings.askedAboutBattery && !SettingsActivity.mayAlwaysRun(this)) explainBattery()
+            }
         }
+    }
+
+    private fun explainBattery() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Keep listening with the screen off?")
+            .setMessage(
+                "To save battery, Android can pause this app while you use another app or the screen is off. " +
+                    "You would then miss parts of the conversation.\n\n" +
+                    "Android will ask you to confirm. The app only listens after you tap Start listening.",
+            )
+            .setPositiveButton("Continue") { _, _ -> startActivity(SettingsActivity.batteryQuestion(this)) }
+            .setNegativeButton("Not now", null)
+            .show()
+        settings.askedAboutBattery = true
     }
 
     private fun start(action: String) {
         Ui.update { it.copy(problem = null) }
         startForegroundService(
-            TranslateService.intent(this, action).putExtra(TranslateService.EXTRA_LIVE, view.live.isChecked),
+            TranslateService.intent(this, action).putExtra(TranslateService.EXTRA_LIVE, settings.live),
         )
-    }
-
-    private fun onUpdateButton() {
-        val app = applicationContext
-        val available = (Updates.state.value as? Updates.State.Available)?.update
-        when {
-            available == null -> background.launch { Updates.check(app, quiet = false) }
-            Ui.state.value.phase != Phase.IDLE -> Ui.update { it.copy(problem = "Stop listening first, then update.") }
-            else -> background.launch { Updates.install(app, available) }
-        }
-    }
-
-    private fun renderUpdate(state: Updates.State) {
-        view.update.isEnabled = !state.busy
-        view.update.text = when (state) {
-            is Updates.State.Idle -> state.message ?: "Check for updates"
-            is Updates.State.Available -> "Update to ${state.update.versionName}"
-            Updates.State.Checking -> "Checking for updates"
-            is Updates.State.Downloading -> "Downloading update: ${state.percent}%"
-            Updates.State.Installing -> "Installing update"
-        }
     }
 
     private fun startSetup() {
@@ -214,6 +215,7 @@ class MainActivity : AppCompatActivity() {
         view.status.visibility = if (listening && ui.problem == null) View.GONE else View.VISIBLE
         view.glasses.text = ui.glasses
         view.progress.visibility = if (setup.running) View.VISIBLE else View.GONE
+        val keepOn = setup.running || listening && settings.keepScreenOn
         if (setup.running) {
             if (setup.percent < 0) {
                 if (!view.progress.isIndeterminate) {
@@ -224,24 +226,20 @@ class MainActivity : AppCompatActivity() {
             } else {
                 view.progress.setProgressCompat(setup.percent, false)
             }
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+        if (keepOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         view.main.isEnabled = !setup.running
         view.main.text = when {
             !ready -> "Download languages"
             ui.phase == Phase.IDLE -> "Start listening"
             else -> "Stop"
         }
-        view.live.isEnabled = ui.phase == Phase.IDLE
 
-        val atBottom = !view.scroll.canScrollVertically(1)
-        val transcript = ui.captions.joinToString("\n\n") { "${it.english}\n${it.source}" }
-        if (view.transcript.text.toString() != transcript) {
-            view.transcript.text = transcript
-            if (atBottom) view.scroll.post { view.scroll.fullScroll(View.FOCUS_DOWN) }
-        }
+        view.empty.visibility = if (ui.captions.isEmpty() && ready) View.VISIBLE else View.GONE
+        view.after.visibility = if (ui.captions.isNotEmpty() && ui.phase == Phase.IDLE) View.VISIBLE else View.GONE
+        view.test.isEnabled = ui.phase == Phase.IDLE
+        if (ui.captions != transcript.currentList) transcript.submitList(ui.captions) { if (following) toNewest() }
     }
 
     // Permissions
@@ -258,20 +256,11 @@ class MainActivity : AppCompatActivity() {
         askPermission.launch((missing + POST_NOTIFICATIONS).toTypedArray())
     }
 
-    private fun shareReport() {
-        val report = "G1 Translate ${packageManager.getPackageInfo(packageName, 0).versionName}, " +
-            "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, " +
-            "battery limits ${if (mayAlwaysRun()) "off" else "on"}\n\n${Report.text()}"
-        startActivity(
-            Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report), null),
-        )
-    }
-
     private data class Setup(val running: Boolean = false, val step: String = "", val percent: Int = -1)
 
     private companion object {
         /** Outlives the screen, so turning the phone doesn't restart the download. */
-        val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val background = Updates.background
         val setup = MutableStateFlow(Setup())
     }
 }

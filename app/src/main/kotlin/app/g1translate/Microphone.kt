@@ -13,6 +13,7 @@ import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import app.g1translate.core.Segmenter
+import java.io.File
 import kotlin.math.log10
 import kotlin.math.sqrt
 
@@ -27,6 +28,7 @@ class Microphone(
     private val context: Context,
     private val running: () -> Boolean,
     private val onReady: () -> Unit,
+    private val summary: () -> String = { "" },
     private val onAudio: (FloatArray) -> Unit,
 ) {
     private val power = context.getSystemService(PowerManager::class.java)
@@ -138,7 +140,14 @@ class Microphone(
     private fun state() = "screen ${if (power.isInteractive) "on" else "off"}, " +
         "battery saver ${if (power.isPowerSaveMode) "on" else "off"}, " +
         "battery limits ${if (power.isIgnoringBatteryOptimizations(context.packageName)) "off" else "on"}, " +
-        "heat ${power.currentThermalStatus}"
+        "heat ${power.currentThermalStatus}, cores ${cores()}"
+
+    /** Which processor cores Android lets the app use. It may take the fast ones away. */
+    private fun cores() = runCatching {
+        File("/proc/self/status").useLines { lines ->
+            lines.first { it.startsWith("Cpus_allowed_list") }.substringAfter(':').trim()
+        }
+    }.getOrDefault("unknown")
 
     /** A line in the report every half minute, to tell silence, missed speech and missing sound apart. */
     private inner class Health {
@@ -155,7 +164,7 @@ class Microphone(
             if (now - since < HEALTH_MS) return
             Report.add(
                 "in ${now - since} ms: sound ${samples * 1000 / Segmenter.SAMPLE_RATE} ms, " +
-                    "loudest ${decibels(loudest).toInt()} dB, speech chance ${(speechChance * 100).toInt()}%, ${state()}",
+                    "loudest ${decibels(loudest).toInt()} dB, speech chance ${(speechChance * 100).toInt()}%${summary()}, ${state()}",
             )
             since = now
             samples = 0

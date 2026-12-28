@@ -9,6 +9,9 @@ import kotlin.test.assertTrue
 class CoreTest {
     private fun window(value: Float = 0f) = FloatArray(Segmenter.WINDOW) { value }
 
+    private fun words(text: String) =
+        text.split(' ').filter { it.isNotEmpty() }.mapIndexed { i, w -> Word(w, i * 300, i * 300 + 250) }
+
     // Protocol
 
     @Test fun `text packet matches the documented layout`() {
@@ -79,12 +82,37 @@ class CoreTest {
 
     // Text handling
 
-    @Test fun `only repeated words become stable and they are never withdrawn`() {
+    @Test fun `words count once they are repeated or have enough sound after them`() {
         val stable = StableText()
-        assertEquals("", stable.update("Ik heb"))
-        assertEquals("Ik heb", stable.update("Ik heb gisteren"))
-        assertEquals("Ik heb gisteren,", stable.update("Ik heb gisteren, met"))
-        assertEquals("Ik heb gisteren,", stable.update("Ik had"))
+        assertEquals("", stable.update(words("Ik heb"), 600))
+        assertEquals("Ik heb", stable.update(words("Ik heb gisteren"), 900))
+        assertEquals("Ik heb gisteren,", stable.update(words("Ik heb gisteren, met"), 1200))
+        assertEquals("Ik had", stable.update(words("Ik had toen met Jan"), 1600))
+    }
+
+    @Test fun `a certain sentence can be cut off and the rest stays known`() {
+        val stable = StableText()
+        stable.update(words("Dat is goed. En dan"), 1500)
+        stable.update(words("Dat is goed. En dan gaan we"), 2100)
+        assertEquals(3, stable.cut(anywhere = false))
+        assertEquals("Dat is goed.", stable.drop(3, 800).joinToString(" ") { it.text })
+        assertEquals("En dan", stable.text)
+        assertEquals(100, stable.latest.first().startMs)
+        assertEquals(0, stable.cut(anywhere = true))
+        assertEquals("En dan gaan we", stable.update(words("En dan gaan we naar"), 1500))
+    }
+
+    @Test fun `word pieces become words with times`() = assertEquals(
+        listOf(Word("Er", 80, 160), Word("waren.", 240, 560)),
+        ParakeetSpeech.words(arrayOf(" Er", " war", "en", "."), floatArrayOf(.08f, .24f, .4f, .48f), floatArrayOf(.08f, .16f, .08f, .08f)),
+    )
+
+    @Test fun `speech without a pause runs on in one paragraph`() {
+        val screen = CaptionScreen()
+        screen.update(Caption(0, "", "One.", true))
+        screen.update(Caption(1, "", "Two.", true, continues = true))
+        screen.update(Caption(2, "", "Three.", true))
+        assertEquals("One. Two.\nThree.", screen.render())
     }
 
     @Test fun `sentences split around abbreviations and decimals`() = assertEquals(
@@ -144,7 +172,7 @@ class CoreTest {
         val captions = java.util.Collections.synchronizedList(mutableListOf<Caption>())
         val source = LocalCaptionSource(
             detector = { it[0] },
-            speech = { "Zin van ${it.size}." },
+            speech = { words("Zin van ${it.size}.") },
             translator = { Thread.sleep(20); "EN $it" },
             live = true,
             onCaption = { captions += it },
@@ -161,11 +189,40 @@ class CoreTest {
         assertTrue(captions.all { it.english == "EN ${it.source}" })
     }
 
+    @Test fun `nonstop speech is finished sentence by sentence`() {
+        val captions = java.util.Collections.synchronizedList(mutableListOf<Caption>())
+        val decoded = java.util.Collections.synchronizedList(mutableListOf<Int>())
+        var at = 0
+        val source = LocalCaptionSource(
+            detector = { 0.9f },
+            // Every sample carries its own time, and a new word starts every 400 ms, five to a sentence.
+            speech = { audio ->
+                val from = audio.first().toInt()
+                val to = audio.last().toInt()
+                (0..to / 400).filter { it * 400 >= from && it * 400 + 300 <= to }.map {
+                    Word(if (it % 5 == 0) "W$it" else if (it % 5 == 4) "w$it." else "w$it", it * 400 - from, it * 400 + 300 - from)
+                }
+            },
+            translator = { it }, live = true, onCaption = { captions += it },
+            onTiming = { audio, _, _ -> decoded += audio },
+        )
+        repeat(900) { // 29 seconds
+            source.feed(FloatArray(Segmenter.WINDOW) { _ -> (at++ / 16).toFloat() })
+            Thread.sleep(3)
+        }
+        source.close()
+        val finals = captions.filter { it.isFinal }
+        assertEquals((0..71).map { "w$it" }, finals.joinToString(" ") { it.source }.lowercase().split(' ').map { it.trim('.') }.take(72))
+        assertTrue(decoded.max() < 7_000, "longest look: ${decoded.max()} ms")
+        assertEquals(finals.map { it.id }.sorted(), finals.map { it.id })
+        assertTrue(finals.drop(1).any { it.continues })
+    }
+
     @Test fun `live words of a rejected sound are taken back`() {
         val captions = java.util.Collections.synchronizedList(mutableListOf<Caption>())
         val source = LocalCaptionSource(
             detector = { it[1] }, // The second sample carries the probability.
-            speech = { "Een kuch" }, translator = { it }, live = true, onCaption = { captions += it },
+            speech = { words("Een kuch") }, translator = { it }, live = true, onCaption = { captions += it },
             pauseMs = { 1500 },
         )
         fun sound(probability: Float) = window(0.9f).also { it[1] = probability }
@@ -192,7 +249,7 @@ class CoreTest {
         val captions = mutableListOf<Caption>()
         val source = LocalCaptionSource(
             detector = { it[0] },
-            speech = { "Hallo ${it.size + calls++}." },
+            speech = { words("Hallo ${it.size + calls++}.") },
             translator = { if (error == null) error("offline") else it },
             live = false,
             onCaption = { captions += it },

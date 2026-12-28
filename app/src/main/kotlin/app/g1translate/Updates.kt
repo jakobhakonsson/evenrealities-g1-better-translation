@@ -8,6 +8,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 import java.io.File
@@ -33,6 +36,9 @@ object Updates {
     }
 
     val state = MutableStateFlow<State>(State.Idle())
+
+    /** Outlives the screens. */
+    val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Blocking. With [quiet], being offline is not worth a message. */
     fun check(context: Context, quiet: Boolean, baseUrl: String = BuildConfig.UPDATE_URL) {

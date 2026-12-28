@@ -6,6 +6,10 @@ object Sentences {
         "bijv.", "bv.", "enz.", "o.a.", "d.w.z.", "m.b.t.", "t/m.", "ca.", "blz.", "tel.", "jl.",
     )
 
+    /** Whether a sentence ends after [word], given the word after it. */
+    fun endsAt(word: String, next: String?) = word.last() in ".?!" && word.lowercase() !in abbreviations &&
+        (next == null || !next.first().isLowerCase())
+
     /** Splits at sentence ends. A last sentence without end punctuation is included. */
     fun split(text: String): List<String> {
         val out = mutableListOf<String>()
@@ -14,9 +18,7 @@ object Sentences {
         for ((i, word) in words.withIndex()) {
             current += word
             val next = words.getOrNull(i + 1)
-            val ends = word.last() in ".?!" && word.lowercase() !in abbreviations &&
-                (next == null || !next.first().isLowerCase())
-            if (ends) {
+            if (endsAt(word, next)) {
                 out += current.joinToString(" ")
                 current.clear()
             }

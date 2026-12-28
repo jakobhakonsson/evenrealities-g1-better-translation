@@ -66,7 +66,7 @@ class MicrophoneTest {
     private fun listen(running: () -> Boolean, onAudio: (FloatArray) -> Unit) {
         val giveUp = AtomicBoolean()
         Live.startListening()
-        val microphone = Microphone(RuntimeEnvironment.getApplication(), { running() && !giveUp.get() }, {}, onAudio)
+        val microphone = Microphone(RuntimeEnvironment.getApplication(), { running() && !giveUp.get() }, {}, onAudio = onAudio)
         thread { microphone.run() }.join(20_000)
         giveUp.set(true)
     }

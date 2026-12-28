@@ -56,6 +56,7 @@ for token, number in tokens.items():
     here = dutch.get(token, 0)
     there = max(o.get(token, 0) for o in (others if here < 1e-6 else others[:len(CLOSE)]))
     bias[number] = max(-3, 0.5 * min(0, math.log((here + 2e-6) / (there + 2e-6))))
+bias[tokens["<blk>"]] = -1  # Lower scores for words would otherwise make it report nothing more often.
 bias.tofile(ASSETS + "dutch_tokens.bin")
 
 words = set(top_n_list("nl", 20000)).union(*(top_n_list(l, 6000) for l in CLOSE))

@@ -12,6 +12,8 @@ object Live {
     @Volatile var silenced = false
     @Volatile var speaking = false
     @Volatile var lastSpeech = 0L
+    /** When someone last spoke without any clear Dutch in it. */
+    @Volatile var unclearAt = 0L
     @Volatile var recognising = 0L
     @Volatile var translating = 0L
     @Volatile var pausedAt = 0L
@@ -30,6 +32,7 @@ object Live {
         speaking = false
         silenced = false
         recognising = 0
+        unclearAt = 0
         translating = 0
         pausedAt = 0
     }
@@ -55,6 +58,7 @@ object Live {
         unsentSince != 0L && glassesConnected && now - unsentSince > 3_000 -> "The glasses are not answering"
         speaking -> "Hearing speech"
         recent(recognising, now) || recent(translating, now) -> "Translating"
+        unclearAt != 0L && now - unclearAt < 4_000 -> "Heard speech, but no clear Dutch"
         now - lastSpeech < 5_000 -> "Listening"
         else -> "Listening. No speech for ${(now - lastSpeech) / 1000} s."
     }

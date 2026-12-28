@@ -29,7 +29,8 @@ class Models(private val context: Context) {
     /** The part of the speech model that picks the words, adjusted to prefer Dutch. */
     fun dutchJoiner(): File {
         // A new name for every new version of the preference.
-        val out = File(speechFolder, "joiner.dutch1.onnx")
+        val out = File(speechFolder, "joiner.dutch2.onnx")
+        File(speechFolder, "joiner.dutch1.onnx").delete()
         val original = File(speechFolder, "joiner.int8.onnx")
         val preference = context.assets.open("dutch_tokens.bin").use { it.readBytes() }
         return if (out.exists() || OnlyDutch.steer(original, preference, out)) out

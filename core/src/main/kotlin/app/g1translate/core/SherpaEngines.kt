@@ -33,10 +33,19 @@ class ParakeetSpeech(
     override fun transcribe(samples: FloatArray): List<Word> {
         val stream = recognizer.createStream()
         try {
-            stream.acceptWaveform(samples, Segmenter.SAMPLE_RATE)
+            // The model often hears nothing at all in a phrase of a second or two. With silence around
+            // it, far more of the words come out.
+            val silence = if (samples.size < SHORT_SAMPLES) Segmenter.SAMPLE_RATE else 0
+            val padded = FloatArray(samples.size + 2 * silence)
+            samples.copyInto(padded, silence)
+            stream.acceptWaveform(padded, Segmenter.SAMPLE_RATE)
             recognizer.decode(stream)
             val result = recognizer.getResult(stream)
-            return words(result.tokens, result.timestamps, result.durations)
+            val shift = silence / (Segmenter.SAMPLE_RATE / 1000)
+            val end = samples.size / (Segmenter.SAMPLE_RATE / 1000)
+            return words(result.tokens, result.timestamps, result.durations).map {
+                it.copy(startMs = (it.startMs - shift).coerceIn(0, end), endMs = (it.endMs - shift).coerceIn(0, end))
+            }
         } finally {
             stream.release()
         }
@@ -45,6 +54,8 @@ class ParakeetSpeech(
     override fun close() = recognizer.release()
 
     companion object {
+        private const val SHORT_SAMPLES = 5 * Segmenter.SAMPLE_RATE
+
         /** Joins word pieces. A piece that starts a word starts with a space. */
         internal fun words(tokens: Array<String>, starts: FloatArray, durations: FloatArray): List<Word> {
             val out = mutableListOf<Word>()

@@ -8,6 +8,7 @@ import java.util.concurrent.LinkedBlockingQueue
  *
  * @param live show words while the person is still talking, instead of after each pause.
  * @param filter gets the recognised text and returns what is worth translating.
+ * @param onUnclear someone spoke, but there is nothing to show for it.
  * @param pauseMs how long a silence ends an utterance. Read again for every window.
  */
 class LocalCaptionSource(
@@ -20,10 +21,11 @@ class LocalCaptionSource(
     private val onError: (Throwable) -> Unit = {},
     private val onTiming: (audioMs: Int, decodeMs: Int, isFinal: Boolean) -> Unit = { _, _, _ -> },
     private val filter: (String) -> String = { it },
+    private val onUnclear: () -> Unit = {},
     private val onSpeaking: (Boolean) -> Unit = {},
 ) : CaptionSource {
 
-    private class Work(val id: Long, val text: String, val isFinal: Boolean, val continues: Boolean)
+    private class Work(val id: Long, val text: String, val isFinal: Boolean, val continues: Boolean, val takenBack: Boolean)
 
     private val audio = LinkedBlockingQueue<FloatArray>()
     private val lock = Object()
@@ -73,7 +75,7 @@ class LocalCaptionSource(
                 when {
                     finished != null -> recogniseFinal(finished)
                     // It turned out to be a cough or a click, so take back any live words.
-                    before != null && segmenter.activeId != before -> submit(before, "", isFinal = true)
+                    before != null && segmenter.activeId != before -> submit(before, "", isFinal = true, takenBack = true)
                 }
             }
             // Only spend time on unfinished speech when no newer audio is waiting.
@@ -150,8 +152,8 @@ class LocalCaptionSource(
         return words
     }
 
-    private fun submit(id: Long, text: String, isFinal: Boolean) = synchronized(lock) {
-        val work = Work(id, text, isFinal, chain > 0)
+    private fun submit(id: Long, text: String, isFinal: Boolean, takenBack: Boolean = false) = synchronized(lock) {
+        val work = Work(id, text, isFinal, chain > 0, takenBack)
         if (work.isFinal) {
             finals.addLast(work)
             if ((latestLive?.id ?: Long.MAX_VALUE) <= work.id) latestLive = null
@@ -174,6 +176,7 @@ class LocalCaptionSource(
             } ?: return
             guarded {
                 val text = filter(work.text)
+                if (text.isBlank() && work.isFinal && !work.takenBack) onUnclear()
                 onCaption(Caption(work.id, text, translate(text, work.isFinal), work.isFinal, work.continues))
             }
         }

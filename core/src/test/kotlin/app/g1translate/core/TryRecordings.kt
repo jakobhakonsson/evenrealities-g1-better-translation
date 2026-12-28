@@ -13,6 +13,8 @@ fun main(args: Array<String>) {
     // -Djoiner=<file> tries another joiner.
     val joiner = System.getProperty("joiner")?.let(::File) ?: File(folder, "joiner.int8.onnx")
     val model = ParakeetSpeech(File(folder), threads.toInt(), joiner)
+    // -Dwords=<dutch_words.txt> drops other languages, as the app does.
+    val filter: (String) -> String = System.getProperty("words")?.let { path -> File(path).useLines { OnlyDutch(it) }::keep } ?: { it }
     val slow = System.getProperty("slow", "1").toDouble()
     val speech = SpeechToText { samples ->
         val start = System.nanoTime()
@@ -25,7 +27,7 @@ fun main(args: Array<String>) {
         val started = System.nanoTime()
         fun ms() = (System.nanoTime() - started) / 1_000_000
         val source = LocalCaptionSource(
-            detector, speech, { it }, live = mode == "live",
+            detector, speech, { it }, live = mode == "live", filter = filter,
             pauseMs = { System.getProperty("pauseMs", "600").toInt() },
             onCaption = { println("${if (it.isFinal) "FINAL" else "live "} ${ms()} #${it.id} ${it.source}") },
             onError = { throw it },

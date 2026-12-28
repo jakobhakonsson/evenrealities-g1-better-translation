@@ -237,6 +237,20 @@ class CoreTest {
         assertTrue(finals.drop(1).any { it.continues })
     }
 
+    @Test fun `speech without any clear words is reported, a cough is not`() {
+        var unclear = 0
+        val source = LocalCaptionSource(
+            detector = { it[1] }, speech = { emptyList() }, translator = { it }, live = false,
+            onCaption = {}, onUnclear = { unclear++ },
+        )
+        repeat(3) { source.feed(window(0.9f)) }
+        repeat(30) { source.feed(window(0f)) }
+        repeat(20) { source.feed(window(0.9f)) }
+        repeat(30) { source.feed(window(0f)) }
+        source.close()
+        assertEquals(1, unclear)
+    }
+
     @Test fun `live words of a rejected sound are taken back`() {
         val captions = java.util.Collections.synchronizedList(mutableListOf<Caption>())
         val source = LocalCaptionSource(

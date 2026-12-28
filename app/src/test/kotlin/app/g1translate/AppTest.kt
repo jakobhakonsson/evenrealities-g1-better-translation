@@ -186,7 +186,7 @@ class AppTest {
         val original = File(models.speechFolder, "joiner.int8.onnx")
         File(real!!, original.name).copyTo(original)
         val steered = models.dutchJoiner()
-        assertEquals("joiner.dutch1.onnx", steered.name)
+        assertEquals("joiner.dutch2.onnx", steered.name)
         assertEquals(original.length(), steered.length())
         assertEquals(steered, models.dutchJoiner())
         System.getenv("SHOT")?.let { steered.copyTo(File(it, "steered.onnx"), overwrite = true) }

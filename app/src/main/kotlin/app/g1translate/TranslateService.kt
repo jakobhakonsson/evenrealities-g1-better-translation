@@ -144,6 +144,10 @@ class TranslateService : Service() {
                             },
                             onTiming = { audio, decode, _ -> looks.add(audio, decode) },
                             filter = { text -> onlyDutch?.keep(text)?.also { if (it.length < text.length) looks.leftOut() } ?: text },
+                            onUnclear = {
+                                Live.unclearAt = Live.now()
+                                looks.unclear()
+                            },
                             onSpeaking = { speaking ->
                                 Live.speaking = speaking
                                 Live.lastSpeech = Live.now()
@@ -183,7 +187,11 @@ class TranslateService : Service() {
         private var slowestMs = 0
         private var foreign = 0
 
+        private var unclear = 0
+
         @Synchronized fun leftOut() { foreign++ }
+
+        @Synchronized fun unclear() { unclear++ }
 
         @Synchronized fun add(audio: Int, took: Int) {
             count++
@@ -196,8 +204,8 @@ class TranslateService : Service() {
         @Synchronized fun summary(): String {
             if (count == 0) return ", nothing to recognise"
             val text = ", recognised $count times, ${tookMs * 1000 / audioMs.coerceAtLeast(1)} ms per second of sound, " +
-                "longest $longestMs ms, slowest $slowestMs ms, other language $foreign times"
-            count = 0; audioMs = 0; tookMs = 0; longestMs = 0; slowestMs = 0; foreign = 0
+                "longest $longestMs ms, slowest $slowestMs ms, other language $foreign times, nothing to show $unclear times"
+            count = 0; audioMs = 0; tookMs = 0; longestMs = 0; slowestMs = 0; foreign = 0; unclear = 0
             return text
         }
     }

@@ -20,7 +20,7 @@ Signing needs `g1translate.keystore` and `signing.properties` in this folder. Ne
 
 ## Release
 
-Raise `versionCode` and `versionName` in `gradle.properties`, then run `./make-update.sh`. It puts the APK and `update.json` in `dist`. Publish both at `updateUrl`, and the app offers the new version.
+Raise `versionCode` and `versionName` in `gradle.properties`, then run `./make-update.sh`. It puts the APK and `update.json` in `dist`. Replace the `apk` branch with a single commit that holds those two files, and the app offers the new version. GitHub can take about five minutes to show it.
 
 To try recordings (16 kHz mono WAV) on a Linux computer, unpack the speech model and the sherpa-onnx `linux-x64-jni` release, then:
 

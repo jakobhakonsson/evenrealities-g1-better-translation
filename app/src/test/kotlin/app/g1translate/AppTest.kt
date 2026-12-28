@@ -38,11 +38,11 @@ import kotlin.concurrent.thread
 class AppTest {
     private val app: Application = RuntimeEnvironment.getApplication()
 
-    @After fun reset() { Ui.state.value = UiState() }
+    @After fun reset() { Ui.state.value = UiState(); Languages.state.value = Languages.State() }
 
     private fun pretendInstalled() {
         Models(app).speechFolder.mkdirs()
-        File(app.filesDir, "translation-ready").createNewFile()
+        File(app.filesDir, "translation-ready").createNewFile() // As version 0.7 left it.
     }
 
     private fun open() = Robolectric.buildActivity(MainActivity::class.java).setup().get()
@@ -51,7 +51,7 @@ class AppTest {
     @Test fun `first start offers the download`() {
         val activity = open()
         assertEquals("Download languages", activity.findViewById<Button>(R.id.main).text)
-        assertTrue(activity.findViewById<TextView>(R.id.status).text.contains("520 MB"))
+        assertTrue(activity.findViewById<TextView>(R.id.status).text.contains("550 MB"))
     }
 
     @Test fun `start asks for permissions first, then starts listening`() {
@@ -79,15 +79,28 @@ class AppTest {
         assertTrue(Settings(app).askedAboutBattery)
     }
 
-    @Test fun `the connection log opens and follows along`() {
+    @Test fun `the glasses box is one button, with a log only after a failure`() {
         val activity = open()
-        val log = activity.findViewById<TextView>(R.id.logText)
-        assertEquals(View.GONE, activity.findViewById<View>(R.id.logScroll).visibility)
+        fun shown(id: Int) = activity.findViewById<View>(id).isShown
+        fun become(link: Link) { Ui.update { it.copy(glasses = link, glassesHelp = "Could not reach your glasses.") }; shadowOf(Looper.getMainLooper()).idle() }
+        val connect = activity.findViewById<Button>(R.id.connect)
+        assertEquals("Connect glasses", connect.text)
+        assertTrue(connect.isEnabled && !shown(R.id.details))
+        become(Link.CONNECTING)
+        assertTrue(!connect.isEnabled && !shown(R.id.details))
+        become(Link.FAILED)
+        assertTrue(connect.isEnabled && shown(R.id.details) && !shown(R.id.copyLog))
         activity.findViewById<Button>(R.id.details).performClick()
         Report.add("LEFT linking")
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.logScroll).visibility)
-        assertTrue(log.text.endsWith("LEFT linking"))
+        assertTrue(shown(R.id.logText) && activity.findViewById<TextView>(R.id.logText).text.endsWith("LEFT linking"))
+        System.getenv("SHOT")?.let { shot(activity, "$it/failed.png") }
+        activity.findViewById<Button>(R.id.copyLog).performClick()
+        val copied = app.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text
+        assertTrue(copied.endsWith("LEFT linking"))
+        become(Link.CONNECTED)
+        assertTrue(!shown(R.id.connect) && !shown(R.id.details) && !shown(R.id.logScroll))
+        assertTrue(shown(R.id.connected) && !activity.findViewById<View>(R.id.connected).isClickable)
     }
 
     @Test fun `the live status explains why nothing appears`() {
@@ -116,14 +129,14 @@ class AppTest {
         assertEquals(View.VISIBLE, panel.visibility)
         assertEquals("Hearing speech", activity.findViewById<TextView>(R.id.headline).text)
         System.getenv("SHOT")?.let { folder ->
-            Ui.update { it.copy(glasses = "Glasses: connected") }
+            Ui.update { it.copy(glasses = Link.CONNECTED) }
             Ui.addCaption(Caption(0, "Heb je het makkelijk gevonden?", "Did you find it easily?", true))
             Ui.addCaption(Caption(1, "Wil je iets drinken? Ik heb net koffie gezet.", "Would you like something to drink? I just made", false))
             shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300))
             shot(activity, "$folder/main.png")
             shot(Robolectric.buildActivity(SettingsActivity::class.java).setup().get(), "$folder/settings.png")
             org.robolectric.RuntimeEnvironment.setQualifiers("+night")
-            Ui.update { it.copy(phase = Phase.IDLE, glasses = "Glasses: not found nearby. Take them out of the case, force stop the Even app, and switch Bluetooth off and on.") }
+            Ui.update { it.copy(phase = Phase.IDLE, glasses = Link.NONE) }
             val dark = open()
             shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300))
             shot(dark, "$folder/dark.png")
@@ -147,8 +160,8 @@ class AppTest {
         shadowOf(Looper.getMainLooper()).idle()
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200))
         assertEquals(1, activity.findViewById<RecyclerView>(R.id.transcript).childCount)
-        assertEquals("Hello.", activity.findViewById<TextView>(R.id.english).text.toString())
-        assertEquals("Hallo.", activity.findViewById<TextView>(R.id.dutch).text.toString())
+        assertEquals("Hello.", activity.findViewById<TextView>(R.id.translation).text.toString())
+        assertEquals("Hallo.", activity.findViewById<TextView>(R.id.original).text.toString())
         assertEquals("sharing is for afterwards", View.VISIBLE, activity.findViewById<View>(R.id.after).visibility)
     }
 
@@ -178,25 +191,84 @@ class AppTest {
     }
 
     /** Set SPEECH_FOLDER to the unpacked speech model to run this. */
-    @Test fun `the real speech model is steered to Dutch once`() {
+    @Test fun `the real speech model is steered to one language at a time`() {
         val real = System.getenv("SPEECH_FOLDER")
         assumeTrue(real != null)
         val models = Models(app)
         models.speechFolder.mkdirs()
         val original = File(models.speechFolder, "joiner.int8.onnx")
         File(real!!, original.name).copyTo(original)
-        val steered = models.dutchJoiner()
-        assertEquals("joiner.dutch2.onnx", steered.name)
+        val steered = models.joinerFor(Language("nl"))
+        assertEquals("joiner.nl3.onnx", steered.name)
         assertEquals(original.length(), steered.length())
-        assertEquals(steered, models.dutchJoiner())
-        System.getenv("SHOT")?.let { steered.copyTo(File(it, "steered.onnx"), overwrite = true) }
+        assertEquals(steered, models.joinerFor(Language("nl")))
+        assertEquals("joiner.sv3.onnx", models.joinerFor(Language("sv")).name)
+        assertEquals("Estonian has no preference", original, models.joinerFor(Language("et")))
+        assertEquals(setOf(original.name, "joiner.sv3.onnx"), models.speechFolder.list()?.toSet())
+        System.getenv("SHOT")?.let { models.joinerFor(Language("nl")).copyTo(File(it, "steered.onnx"), overwrite = true) }
     }
 
-    @Test fun `the service runs a glasses test and stops cleanly`() {
+    @Test fun `every language has a name, and only two that are heard have no word list`() {
+        for (language in Languages.HEARD + Languages.SHOWN) assertTrue(language.code, language.name.length > 3)
+        val without = Languages.HEARD.filter { Models(app).only(it) == null }.map { it.name }
+        assertEquals(listOf("Estonian", "Maltese"), without)
+        val known = com.google.mlkit.nl.translate.TranslateLanguage.getAllLanguages()
+        assertEquals(emptyList<Language>(), (Languages.HEARD + Languages.SHOWN).filter { it.code !in known })
+    }
+
+    @Test fun `choosing the language of the other side turns them around`() {
+        val (nl, en, no, el) = listOf("nl", "en", "no", "el").map(::Language)
+        assertEquals(Direction(en, nl), Direction(nl, en).withFrom(en))
+        assertEquals(Direction(en, nl), Direction(nl, en).withTo(nl))
+        assertEquals(Direction(nl, no), Direction(nl, en).withTo(no))
+        assertNull("Norwegian is not heard", Direction(nl, no).swapped())
+        assertEquals(Direction(en, nl), Direction(nl, no).withTo(nl))
+        assertNull("Greek is not shown", Direction(el, en).swapped())
+        assertEquals(Direction(en, nl), Direction(el, en).withFrom(en))
+    }
+
+    @Test fun `the language list searches, chooses, and keeps what is there apart`() {
+        pretendInstalled()
+        Languages.load(app)
+        fun idle() = shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200))
+        val controller = Robolectric.buildActivity(LanguageActivity::class.java, LanguageActivity.intent(app, from = true)).setup()
+        val activity = controller.get()
+        idle()
+        val list = activity.findViewById<RecyclerView>(R.id.list)
+        fun names() = (0 until list.childCount).map { list.getChildAt(it) }.map { row ->
+            row.findViewById<TextView>(if (row.findViewById<View>(R.id.row).visibility == View.VISIBLE) R.id.name else R.id.heading).text.toString()
+        }
+        assertEquals(listOf("On this phone", "Dutch", "English", "Available to download", "Bulgarian"), names().take(5))
+        Languages.state.value = Languages.state.value.let { it.copy(downloaded = it.downloaded + Language("de"), downloading = setOf(Language("fr"))) }
+        idle()
+        System.getenv("SHOT")?.let { shot(activity, "$it/languages.png") }
+        activity.findViewById<View>(R.id.search).performClick()
+        activity.findViewById<android.widget.EditText>(R.id.query).setText("deutsch")
+        idle()
+        assertEquals(listOf("On this phone", "German"), names())
+        list.getChildAt(1).findViewById<View>(R.id.row).performClick()
+        assertTrue(activity.isFinishing)
+        assertEquals(Direction(Language("de"), Language("en")), Settings(app).direction)
+    }
+
+    @Test fun `the main screen follows the chosen languages`() {
+        pretendInstalled()
+        val activity = open()
+        val button = activity.findViewById<Button>(R.id.main)
+        assertEquals("Dutch", activity.findViewById<Button>(R.id.from).text)
+        assertEquals("Start listening", button.text)
+        activity.findViewById<View>(R.id.swap).performClick()
+        assertEquals("English", activity.findViewById<Button>(R.id.from).text)
+        assertEquals("Dutch", activity.findViewById<Button>(R.id.to).text)
+        Settings(app).direction = Direction(Language("sv"), Language("fr"))
+        assertEquals("Download Swedish and French", open().findViewById<Button>(R.id.main).text)
+    }
+
+    @Test fun `the service connects the glasses and stops cleanly`() {
         shadowOf(app).grantPermissions(BLUETOOTH_SCAN, BLUETOOTH_CONNECT)
-        val service = Robolectric.buildService(TranslateService::class.java, TranslateService.intent(app, TranslateService.ACTION_TEST))
+        val service = Robolectric.buildService(TranslateService::class.java, TranslateService.intent(app, TranslateService.ACTION_CONNECT))
         service.create().startCommand(0, 1)
-        assertEquals("Testing glasses", shadowOf(shadowOf(service.get()).lastForegroundNotification).contentTitle)
+        assertEquals("Glasses linked", shadowOf(shadowOf(service.get()).lastForegroundNotification).contentTitle)
         service.destroy()
         assertEquals(Phase.IDLE, Ui.state.value.phase)
     }
@@ -275,7 +347,7 @@ class AppTest {
         assumeTrue(archive != null)
         File(archive!!).copyTo(File(app.filesDir, "parakeet.tar.bz2"))
         val models = Models(app)
-        runCatching { models.download { _, _ -> } }
+        runCatching { models.download(Settings(app).direction) { _, _ -> } }
         assertEquals(ParakeetSpeech.FILES.toSet(), models.speechFolder.list()?.toSet())
         assertTrue(File(models.speechFolder, "encoder.int8.weights").length() > 529_000_000L)
     }

@@ -12,7 +12,12 @@ class Settings(context: Context) {
         get() = store.getBoolean("live", true)
         set(value) = store.edit().putBoolean("live", value).apply()
 
-    var onlyDutch: Boolean
+    var direction: Direction
+        get() = Direction(Language(store.getString("from", null) ?: "nl"), Language(store.getString("to", null) ?: "en"))
+        set(value) = store.edit().putString("from", value.from.code).putString("to", value.to.code).apply()
+
+    /** Leave out what is said in other languages. Saved under its name from when there was only Dutch. */
+    var onlyChosen: Boolean
         get() = store.getBoolean("onlyDutch", true)
         set(value) = store.edit().putBoolean("onlyDutch", value).apply()
 

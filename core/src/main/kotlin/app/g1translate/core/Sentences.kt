@@ -4,10 +4,12 @@ object Sentences {
     private val abbreviations = setOf(
         "dhr.", "mevr.", "mw.", "dr.", "drs.", "ir.", "ing.", "mr.", "prof.", "st.", "nr.",
         "bijv.", "bv.", "enz.", "o.a.", "d.w.z.", "m.b.t.", "t/m.", "ca.", "blz.", "tel.", "jl.",
+        "fr.", "hr.", "hrn.", "z.b.", "bzw.", "mrs.", "ms.", "sr.", "sra.", "sig.", "sig.ra", "t.ex.", "f.eks.", "bl.a.",
+        "np.", "tzv.", "т.е.",
     )
 
-    /** Whether a sentence ends after [word], given the word after it. */
-    fun endsAt(word: String, next: String?) = word.last() in ".?!" && word.lowercase() !in abbreviations &&
+    /** Whether a sentence ends (";" is the Greek question mark) after [word], given the word after it. */
+    fun endsAt(word: String, next: String?) = word.last() in ".?!;" && word.lowercase() !in abbreviations &&
         (next == null || !next.first().isLowerCase())
 
     /** Splits at sentence ends. A last sentence without end punctuation is included. */

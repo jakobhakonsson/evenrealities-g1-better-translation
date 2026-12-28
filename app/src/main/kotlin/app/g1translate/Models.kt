@@ -3,43 +3,51 @@ package app.g1translate
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import android.content.Context
-import app.g1translate.core.OnlyDutch
+import app.g1translate.core.OnlyLanguage
 import app.g1translate.core.ParakeetSpeech
 import app.g1translate.core.Translator
 import com.google.android.gms.tasks.Tasks
-import com.google.mlkit.common.model.DownloadConditions
-import com.google.mlkit.nl.translate.TranslateLanguage
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.TranslatorOptions
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
-/** The one-time download. After this the app works without internet. */
+/** The speech model, which is one download for all languages, and what goes with it. */
 class Models(private val context: Context) {
     val speechFolder = File(context.filesDir, "parakeet-v3-int8")
     private val archive = File(context.filesDir, "parakeet.tar.bz2")
-    private val translationMarker = File(context.filesDir, "translation-ready")
 
-    /** The part of the speech model that picks the words, adjusted to prefer Dutch. */
-    fun dutchJoiner(): File {
-        // A new name for every new version of the preference.
-        val out = File(speechFolder, "joiner.dutch2.onnx")
-        File(speechFolder, "joiner.dutch1.onnx").delete()
+    /** The part of the speech model that picks the words, adjusted to prefer [language] where that is possible. */
+    fun joinerFor(language: Language): File {
         val original = File(speechFolder, "joiner.int8.onnx")
-        val preference = context.assets.open("dutch_tokens.bin").use { it.readBytes() }
-        return if (out.exists() || OnlyDutch.steer(original, preference, out)) out
-        else original.also { Report.add("could not steer the speech model to Dutch") }
+        val preference = asset(language, "tokens")?.use { it.readBytes() } ?: return original
+        // A new number for every new version of the preference. Only one is kept: they are 6 MB each.
+        val out = File(speechFolder, "joiner.${language.code}3.onnx")
+        speechFolder.listFiles { file -> file.name.startsWith("joiner.") && file != original && file != out }?.forEach { it.delete() }
+        return if (out.exists() || OnlyLanguage.steer(original, preference, out)) out
+        else original.also { Report.add("could not steer the speech model to ${language.code}") }
     }
 
-    fun onlyDutch() = context.assets.open("dutch_words.txt").bufferedReader().useLines(::OnlyDutch)
+    /** Leaves out sentences in other languages, or null if there are no word lists for [language]. */
+    fun only(language: Language): OnlyLanguage? = asset(language, "words")?.bufferedReader()?.useLines(::OnlyLanguage)
 
-    val ready: Boolean get() = speechFolder.isDirectory && translationMarker.exists()
+    private fun asset(language: Language, kind: String) = try {
+        context.assets.open("languages/${language.code}.$kind")
+    } catch (e: FileNotFoundException) {
+        null
+    }
+
+    /** What still has to be downloaded for [direction]. */
+    fun missing(direction: Direction) = listOf(direction.from, direction.to) - Languages.state.value.downloaded
+
+    fun ready(direction: Direction) = speechFolder.isDirectory && missing(direction).isEmpty()
 
     val detectorFile: File
         get() = File(context.filesDir, "silero_vad.onnx").also { file ->
@@ -49,7 +57,7 @@ class Models(private val context: Context) {
         }
 
     /** Blocking. Safe to call again after a failure: the download continues where it stopped. */
-    fun download(progress: (step: String, percent: Int) -> Unit) {
+    fun download(direction: Direction, progress: (step: String, percent: Int) -> Unit) {
         if (!speechFolder.isDirectory) {
             if (context.filesDir.usableSpace < 1_300_000_000L - archive.length()) {
                 throw IOException("Not enough free space. About 1.3 GB is needed during setup, 700 MB after.")
@@ -62,10 +70,10 @@ class Models(private val context: Context) {
             }
             unpack { progress("Unpacking speech recognition", it) }
         }
-        if (!translationMarker.exists()) {
-            progress("Downloading translation", -1)
-            GoogleTranslator().use { it.download() }
-            translationMarker.createNewFile()
+        for (language in missing(direction)) {
+            progress("Downloading ${language.name}", -1)
+            Languages.download(context, language)
+            if (language in missing(direction)) throw IOException(Languages.state.value.problem ?: "${language.name} is still downloading.")
         }
     }
 
@@ -151,17 +159,13 @@ class Models(private val context: Context) {
 }
 
 /** Google ML Kit's on-phone translation. Call from a background thread. */
-class GoogleTranslator : Translator, AutoCloseable {
+class GoogleTranslator(direction: Direction) : Translator, AutoCloseable {
     private val client = Translation.getClient(
         TranslatorOptions.Builder()
-            .setSourceLanguage(TranslateLanguage.DUTCH)
-            .setTargetLanguage(TranslateLanguage.ENGLISH)
+            .setSourceLanguage(direction.from.code)
+            .setTargetLanguage(direction.to.code)
             .build(),
     )
-
-    fun download() {
-        Tasks.await(client.downloadModelIfNeeded(DownloadConditions.Builder().build()))
-    }
 
     override fun translate(text: String): String = try {
         Tasks.await(client.translate(text), 10, TimeUnit.SECONDS)

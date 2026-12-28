@@ -7,7 +7,7 @@ class CaptionScreen(private val lines: () -> Int = { G1Text.LINES }) {
     fun update(caption: Caption) {
         val at = captions.indexOfFirst { it.id == caption.id }
         when {
-            caption.english.isBlank() -> if (at >= 0) captions.removeAt(at)
+            caption.translation.isBlank() -> if (at >= 0) captions.removeAt(at)
             at >= 0 -> if (!captions[at].isFinal || caption.isFinal) captions[at] = caption
             else -> captions.addLast(caption)
         }
@@ -20,8 +20,8 @@ class CaptionScreen(private val lines: () -> Int = { G1Text.LINES }) {
     fun render(): String {
         val paragraphs = mutableListOf<String>()
         for (caption in captions) {
-            if (caption.continues && paragraphs.isNotEmpty()) paragraphs[paragraphs.lastIndex] += " " + caption.english
-            else paragraphs += caption.english
+            if (caption.continues && paragraphs.isNotEmpty()) paragraphs[paragraphs.lastIndex] += " " + caption.translation
+            else paragraphs += caption.translation
         }
         return paragraphs.flatMap(G1Text::wrap).takeLast(lines()).joinToString("\n")
     }

@@ -13,12 +13,43 @@
         android:layout_height="wrap_content"
         android:gravity="center_vertical">
 
-        <TextView
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/from"
+            style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="48dp"
             android:layout_weight="1"
-            android:text="Dutch to English"
-            android:textAppearance="?attr/textAppearanceTitleLarge" />
+            android:ellipsize="end"
+            android:insetTop="4dp"
+            android:insetBottom="4dp"
+            android:maxLines="1"
+            android:paddingHorizontal="12dp"
+            app:icon="@drawable/ic_down"
+            app:iconGravity="textEnd"
+            app:iconPadding="2dp" />
+
+        <ImageButton
+            android:id="@+id/swap"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Swap languages"
+            android:src="@drawable/ic_swap" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/to"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:insetTop="4dp"
+            android:insetBottom="4dp"
+            android:maxLines="1"
+            android:paddingHorizontal="12dp"
+            app:icon="@drawable/ic_down"
+            app:iconGravity="textEnd"
+            app:iconPadding="2dp" />
 
         <FrameLayout
             android:layout_width="48dp"
@@ -54,60 +85,93 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingStart="16dp"
-            android:paddingTop="8dp"
-            android:paddingEnd="8dp"
-            android:paddingBottom="4dp">
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="4dp">
 
-            <TextView
-                android:id="@+id/glasses"
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/connect"
+                style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:textAppearance="?attr/textAppearanceTitleSmall" />
+                android:layout_height="48dp"
+                app:icon="@drawable/ic_glasses"
+                app:iconGravity="textStart" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/connected"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:clickable="false"
+                android:focusable="false"
+                android:text="@string/glasses_connected"
+                android:textColor="?attr/colorOnSurface"
+                android:visibility="gone"
+                app:icon="@drawable/ic_check"
+                app:iconGravity="textStart" />
 
             <LinearLayout
+                android:id="@+id/failure"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="-12dp">
-
-                <Button
-                    android:id="@+id/test"
-                    style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Test glasses" />
-
-                <Button
-                    android:id="@+id/details"
-                    style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Show log" />
-            </LinearLayout>
-
-            <ScrollView
-                android:id="@+id/logScroll"
-                android:layout_width="match_parent"
-                android:layout_height="200dp"
-                android:layout_marginBottom="8dp"
+                android:orientation="vertical"
                 android:visibility="gone">
 
                 <TextView
-                    android:id="@+id/logText"
+                    android:id="@+id/glassesHelp"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:textAppearance="?attr/textAppearanceBodySmall"
-                    android:textIsSelectable="true"
-                    android:typeface="monospace" />
-            </ScrollView>
+                    android:accessibilityLiveRegion="polite"
+                    android:paddingHorizontal="12dp"
+                    android:textAppearance="?attr/textAppearanceBodyMedium" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+
+                    <Button
+                        android:id="@+id/details"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Show log" />
+
+                    <Button
+                        android:id="@+id/copyLog"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Copy log"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <ScrollView
+                    android:id="@+id/logScroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="200dp"
+                    android:layout_marginHorizontal="12dp"
+                    android:layout_marginBottom="8dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/logText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textAppearance="?attr/textAppearanceBodySmall"
+                        android:textIsSelectable="true"
+                        android:typeface="monospace" />
+                </ScrollView>
+            </LinearLayout>
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
+
+    <com.google.android.material.divider.MaterialDivider
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp" />
 
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginVertical="12dp"
         android:layout_weight="1">
 
         <androidx.recyclerview.widget.RecyclerView
@@ -137,6 +201,11 @@
             android:text="Show newest"
             android:visibility="gone" />
     </FrameLayout>
+
+    <com.google.android.material.divider.MaterialDivider
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp" />
 
     <LinearLayout
         android:id="@+id/after"

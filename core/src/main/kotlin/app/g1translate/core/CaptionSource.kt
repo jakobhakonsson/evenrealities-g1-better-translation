@@ -5,11 +5,11 @@ package app.g1translate.core
  * the last one has [isFinal] set. With [continues], the speaker went straight on from the caption before.
  */
 data class Caption(
-    val id: Long, val source: String, val english: String, val isFinal: Boolean, val continues: Boolean = false,
+    val id: Long, val source: String, val translation: String, val isFinal: Boolean, val continues: Boolean = false,
 )
 
 /**
- * Turns microphone audio into English captions. This is the seam for swapping engines:
+ * Turns microphone audio into translated captions. This is the seam for swapping engines:
  * [LocalCaptionSource] runs on the phone, and an online service would be another implementation.
  */
 interface CaptionSource : AutoCloseable {

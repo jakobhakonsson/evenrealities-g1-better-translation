@@ -30,6 +30,9 @@ class TranslateService : Service() {
     private var listener: Thread? = null
     @Volatile private var listening = false
     private var destroyed = false
+    private var restart = false
+    /** Caption numbers start here, so that those from before a change of language stay as they are. */
+    private var firstCaption = 0L
     private val settings by lazy { Settings(this) }
     private val screen = CaptionScreen { settings.lines }
     private lateinit var wakeLock: PowerManager.WakeLock
@@ -41,21 +44,33 @@ class TranslateService : Service() {
             NotificationChannel(CHANNEL, "Translating", NotificationManager.IMPORTANCE_LOW),
         )
         wakeLock = getSystemService(PowerManager::class.java)
-            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "g1translate:listening")
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "g1translate:listening").apply { setReferenceCounted(false) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_TEST -> {
-                goForeground(listening || listener != null)
+            ACTION_CONNECT -> {
+                goForeground(listener != null)
                 connect()
-                // Not blanked until a while after the glasses are connected, which can itself take a while.
-                if (listener == null) glasses?.show(testScreen)
             }
             ACTION_LISTEN -> {
                 goForeground(true)
                 connect()
-                if (listener == null) startListening(intent.getBooleanExtra(EXTRA_LIVE, true))
+                Ui.update { it.copy(captions = emptyList()) }
+                if (listener == null) startListening()
+                else if (!listening) restart = true // Still finishing the last session.
+            }
+            ACTION_LANGUAGE -> if (listening) {
+                // The engines are for one language, so they are closed first and then opened again.
+                restart = true
+                listening = false
+                Ui.update { it.copy(phase = Phase.STARTING) }
+            } else if (listener == null && glasses == null) stopSelf()
+            ACTION_STOP -> {
+                restart = false
+                listening = false
+                Ui.update { it.copy(phase = Phase.IDLE) }
+                if (listener == null) onIdle()
             }
             else -> stopSelf()
         }
@@ -69,17 +84,35 @@ class TranslateService : Service() {
         val oldGlasses = glasses
         thread(name = "stop-glasses") { oldGlasses?.close() }
         if (wakeLock.isHeld) wakeLock.release()
-        Ui.update { it.copy(phase = Phase.IDLE, glasses = "Glasses: not connected") }
+        Ui.update { it.copy(phase = Phase.IDLE, glasses = if (it.glasses == Link.FAILED) Link.FAILED else Link.NONE) }
     }
 
     private fun connect() {
-        if (glasses == null) glasses = G1Glasses(this, settings) { status, connected ->
+        val known = glasses
+        if (known != null) {
+            if (Ui.state.value.glasses == Link.FAILED) known.retry()
+            return
+        }
+        Ui.update { it.copy(glasses = Link.CONNECTING) }
+        glasses = G1Glasses(this, settings) { status, link ->
             Report.add(status)
-            main.post {
-                if (destroyed) return@post
-                Ui.update { it.copy(glasses = status) }
-                if (connected && listener == null) show(testScreen)
+            main.post { if (!destroyed) onLink(link, status) }
+        }
+    }
+
+    private fun onLink(link: Link, status: String) {
+        val before = Ui.state.value.glasses
+        val help = if (status == G1Glasses.BLUETOOTH_OFF) "Turn on Bluetooth and try again." else CONNECT_HELP
+        Ui.update { it.copy(glasses = link, glassesHelp = help) }
+        if (listener != null) return
+        when {
+            link == Link.CONNECTED && before != Link.CONNECTED -> {
+                show(testScreen)
+                onIdle()
             }
+            // Without anything to show there is no reason to keep trying.
+            link == Link.FAILED -> stopSelf()
+            link == Link.CONNECTING && before == Link.CONNECTED -> stopSelf()
         }
     }
 
@@ -89,42 +122,66 @@ class TranslateService : Service() {
         main.postDelayed(blank, settings.blankAfterSeconds * 1000L)
     }
 
-    /** Clears the view once nobody has spoken for a while. After a test, disconnects too. */
+    /** Clears the view once nobody has spoken for a while. */
     private val blank = Runnable {
         screen.clear()
-        if (listener == null) stopSelf() else glasses?.show("")
+        glasses?.show("")
     }
 
-    private fun startListening(live: Boolean) {
+    /** Not listening: the glasses stay connected for the next time, but not forever. */
+    private fun onIdle() {
+        if (wakeLock.isHeld) wakeLock.release()
+        Ui.update { it.copy(phase = Phase.IDLE) }
+        if (Ui.state.value.glasses != Link.CONNECTED) return stopSelf()
+        goForeground(false)
+        main.removeCallbacks(disconnect)
+        main.postDelayed(disconnect, IDLE_MS)
+    }
+
+    private val disconnect = Runnable { stopSelf() }
+
+    private fun startListening() {
         listening = true
+        main.removeCallbacks(disconnect)
+        firstCaption = (Ui.state.value.captions.maxOfOrNull { it.id } ?: -1) + 1
+        screen.clear()
         wakeLock.acquire(MAX_SESSION_MS)
-        Ui.update { it.copy(phase = Phase.STARTING, problem = null, captions = emptyList()) }
+        Ui.update { it.copy(phase = Phase.STARTING, problem = null) }
         listener = thread(name = "microphone") {
             try {
-                listen(live)
+                listen(settings.live, settings.direction, firstCaption)
             } catch (e: Throwable) {
                 Report.add("listening failed", e)
                 Ui.update { it.copy(problem = "Listening stopped: ${e.message ?: e.javaClass.simpleName}") }
             }
-            main.post { stopSelf() }
+            main.post {
+                listener = null
+                if (destroyed) return@post
+                if (!restart) return@post onIdle()
+                restart = false
+                getSystemService(NotificationManager::class.java).notify(1, notification(true))
+                startListening()
+            }
         }
     }
 
-    private fun listen(live: Boolean) {
+    private fun listen(live: Boolean, direction: Direction, firstCaption: Long) {
         busy.acquire()
         try {
+            if (!listening) return // Stopped or changed again while waiting.
             val models = Models(this)
+            Live.language = direction.from.name
             val begin = System.nanoTime()
             SileroDetector(models.detectorFile).use { detector ->
-                val onlyDutch = if (settings.onlyDutch) models.onlyDutch() else null
+                val only = if (settings.onlyChosen) models.only(direction.from) else null
                 val speechModel =
-                    if (onlyDutch == null) ParakeetSpeech(models.speechFolder, THREADS)
-                    else ParakeetSpeech(models.speechFolder, THREADS, models.dutchJoiner())
+                    if (only == null) ParakeetSpeech(models.speechFolder, THREADS)
+                    else ParakeetSpeech(models.speechFolder, THREADS, models.joinerFor(direction.from))
                 speechModel.use { speech ->
-                    GoogleTranslator().use { translator ->
+                    GoogleTranslator(direction).use { translator ->
                         speech.transcribe(FloatArray(Segmenter.SAMPLE_RATE)) // The first run is slow.
                         translator.translate("Hallo.")
-                        Report.add("engines ready in ${(System.nanoTime() - begin) / 1_000_000} ms, live=$live, only Dutch=${onlyDutch != null}")
+                        Report.add("engines ready in ${(System.nanoTime() - begin) / 1_000_000} ms, live=$live, ${direction.from.code} to ${direction.to.code}, other languages ${if (only == null) "shown" else "left out"}")
                         if (!listening) return
                         val looks = Looks()
                         lateinit var captions: CaptionSource
@@ -137,13 +194,13 @@ class TranslateService : Service() {
                             { text -> Live.translate { translator.translate(text) } },
                             live,
                             pauseMs = { settings.pauseMs },
-                            onCaption = { caption -> main.post { onCaption(caption) } },
+                            onCaption = { caption -> main.post { onCaption(caption.copy(id = caption.id + firstCaption)) } },
                             onError = { e ->
                                 Report.add("engine error", e)
                                 Ui.update { it.copy(problem = "Something went wrong: ${e.message}") }
                             },
                             onTiming = { audio, decode, _ -> looks.add(audio, decode) },
-                            filter = { text -> onlyDutch?.keep(text)?.also { if (it.length < text.length) looks.leftOut() } ?: text },
+                            filter = { text -> only?.keep(text)?.also { if (it.length < text.length) looks.leftOut() } ?: text },
                             onUnclear = {
                                 Live.unclearAt = Live.now()
                                 looks.unclear()
@@ -175,7 +232,7 @@ class TranslateService : Service() {
         screen.update(caption)
         val after = screen.render()
         // An empty caption takes words back. It is no reason to keep old text in view for longer.
-        if (caption.english.isNotBlank() || after != before) show(after)
+        if (caption.translation.isNotBlank() || after != before) show(after)
     }
 
     /** How recognition kept up since the last line in the report. */
@@ -211,28 +268,35 @@ class TranslateService : Service() {
     }
 
     private fun goForeground(microphone: Boolean) {
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val stop = PendingIntent.getService(this, 1, intent(this, ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
-        val notification = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_status)
-            .setContentTitle(if (microphone) "Listening for Dutch" else "Testing glasses")
-            .setContentIntent(open)
-            .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "Stop", stop).build())
-            .build()
         var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         if (microphone) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-        startForeground(1, notification, type)
+        startForeground(1, notification(microphone), type)
+    }
+
+    private fun notification(microphone: Boolean): Notification {
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val stop = PendingIntent.getService(this, if (microphone) 1 else 2, intent(this, if (microphone) ACTION_STOP else ACTION_DISCONNECT), PendingIntent.FLAG_IMMUTABLE)
+        return Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_status)
+            .setContentTitle(if (microphone) "Listening for ${settings.direction.from.name}" else "Glasses linked")
+            .setContentIntent(open)
+            .setOngoing(true)
+            .addAction(Notification.Action.Builder(null, if (microphone) "Stop" else "Disconnect", stop).build())
+            .build()
     }
 
     companion object {
         const val ACTION_LISTEN = "listen"
-        const val ACTION_TEST = "test"
+        const val ACTION_CONNECT = "connect"
+        const val ACTION_DISCONNECT = "disconnect"
         const val ACTION_STOP = "stop"
-        const val EXTRA_LIVE = "live"
+        const val ACTION_LANGUAGE = "language"
         private val testScreen =
             G1Text.wrap("Hello from your phone! If you can read this, the glasses work.").joinToString("\n")
         private const val CHANNEL = "translating"
+        private const val CONNECT_HELP =
+            "Could not reach your glasses. Take them out of the case, force stop the Even app, and switch Bluetooth off and on."
+        private const val IDLE_MS = 30 * 60 * 1000L
         private const val THREADS = 4
         private const val MAX_SESSION_MS = 4 * 60 * 60 * 1000L
 

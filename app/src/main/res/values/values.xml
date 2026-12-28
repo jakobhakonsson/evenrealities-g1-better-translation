@@ -1,6 +1,22 @@
 <resources>
     <string name="app_name">G1 Translate</string>
     <string name="option_value">%1$s: %2$s</string>
+    <string name="translate_from">Translate from</string>
+    <string name="translate_to">Translate to</string>
+    <string name="about_heard">Each download is about 30 MB and works in both directions.</string>
+    <string name="about_shown">Languages whose letters the glasses can show. Each download is about 30 MB and works in both directions.</string>
+    <string name="on_this_phone">On this phone</string>
+    <string name="to_download">Available to download</string>
+    <string name="download_language">Download %1$s</string>
+    <string name="downloading_language">Downloading %1$s</string>
+    <string name="remove_language">Remove %1$s from this phone?</string>
+    <string name="remove_language_short">Remove %1$s</string>
+    <string name="remove_language_help">You can download it again later.</string>
+    <string name="remove">Remove</string>
+    <string name="keep">Keep</string>
+    <string name="connect_glasses">Connect glasses</string>
+    <string name="connecting_glasses">Connecting glasses</string>
+    <string name="glasses_connected">Glasses connected</string>
     <string name="which_glasses">Which glasses to use (from the next connection)</string>
     <string name="any_glasses">Whichever is nearby</string>
     <string name="glasses_number">G1 number %1$s</string>
@@ -22,6 +38,7 @@
         <item name="colorSurfaceContainerHighest">@color/card</item>
         <item name="colorSurfaceContainerHigh">@color/card</item>
         <item name="colorSurfaceContainer">@color/card</item>
+        <item name="colorOutlineVariant">@color/line</item>
         <item name="colorOutline">@color/outline</item>
     </style>
     <style name="Section">

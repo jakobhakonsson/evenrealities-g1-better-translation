@@ -9,7 +9,7 @@ import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
 import java.io.File
 
-/** NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0): 25 European languages, including Dutch. */
+/** NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0): 25 European languages. */
 class ParakeetSpeech(
     folder: File, threads: Int, joiner: File = File(folder, "joiner.int8.onnx"),
 ) : SpeechToText, AutoCloseable {

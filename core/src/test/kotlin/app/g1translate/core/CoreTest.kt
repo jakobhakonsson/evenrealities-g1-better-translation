@@ -67,7 +67,7 @@ class CoreTest {
     }
 
     @Test fun `unsupported characters are replaced`() =
-        assertEquals("\"It's\" - EUR 5... cafe\u0301 S".let { "\"It's\" - EUR 5... café S" },
+        assertEquals("\"It's\" - EUR 5... cafe\u0301 S".let { "\"It's\" - EUR 5... café Ş" },
             G1Text.sanitize("“It’s” – €5… cafe\u0301 Ş"))
 
     @Test fun `screen shows the newest lines and ignores late live text`() {
@@ -116,7 +116,7 @@ class CoreTest {
     }
 
     @Test fun `only sentences in another language are dropped`() {
-        val filter = java.io.File("../app/src/main/assets/dutch_words.txt").useLines { OnlyDutch(it) }
+        val filter = java.io.File("../app/src/main/assets/languages/nl.words").useLines { OnlyLanguage(it) }
         for (foreign in listOf(
             "Can you know?", "I've been lucky.", "Yeah, well.", "Why the year they feel down?", "It understood that.",
             "O\u00f9 appiez-tu un chat?", "So yeah.", "Yeah.", "No is good.",
@@ -128,10 +128,29 @@ class CoreTest {
         assertEquals("Hoe heb je dat gedaan?", filter.keep("Yeah, they feel down. Hoe heb je dat gedaan?"))
     }
 
+    @Test fun `other chosen languages keep their own sentences`() {
+        val own = mapOf(
+            "de" to "Wie geht es dir heute?", "sv" to "Vad vill du ha att dricka?", "da" to "Hvad vil du have at drikke?",
+            "es" to "\u00bfC\u00f3mo est\u00e1s hoy?", "fr" to "Comment \u00e7a va ?", "pl" to "Jak si\u0119 masz?", "en" to "Can you know?",
+            "uk" to "\u042f\u043a \u0442\u0438 \u0441\u044c\u043e\u0433\u043e\u0434\u043d\u0456?",
+        )
+        for ((language, sentence) in own) {
+            val filter = java.io.File("../app/src/main/assets/languages/$language.words").useLines { OnlyLanguage(it) }
+            assertEquals(sentence, filter.keep(sentence), language)
+            val foreign = if (language == "fr") "How did you do that?" else "Pourquoi pas maintenant avec nous ?"
+            assertEquals("", filter.keep(foreign), language)
+        }
+    }
+
+    @Test fun `letters the glasses lack become plain ones`() {
+        assertEquals("\u00c5ngstr\u00f6m \u017c\u00f3\u0142\u0107 daktari cels", G1Text.sanitize("\u00c5ngstr\u00f6m \u017c\u00f3\u0142\u0107 daktar\u012b ce\u013cs"))
+        assertEquals("\u0422\u0430\u043a, \u0457\u0436\u0430\u043a", G1Text.sanitize("\u0422\u0430\u043a, \u0457\u0436\u0430\u043a"))
+    }
+
     @Test fun `an unknown speech model is left alone`() {
         val file = java.io.File.createTempFile("joiner", ".onnx").apply { writeText("something else"); deleteOnExit() }
         val out = java.io.File(file.path + ".dutch")
-        assertTrue(!OnlyDutch.steer(file, ByteArray(8), out) && !out.exists())
+        assertTrue(!OnlyLanguage.steer(file, ByteArray(8), out) && !out.exists())
     }
 
     @Test fun `sentences split around abbreviations and decimals`() = assertEquals(
@@ -205,7 +224,7 @@ class CoreTest {
         assertEquals(listOf(0L, 1, 2, 3, 4), captions.filter { it.isFinal }.map { it.id })
         val lastSeen = mutableSetOf<Long>()
         for (c in captions) { assertTrue(c.id !in lastSeen); if (c.isFinal) lastSeen += c.id }
-        assertTrue(captions.all { it.english == "EN ${it.source}" })
+        assertTrue(captions.all { it.translation == "EN ${it.source}" })
     }
 
     @Test fun `nonstop speech is finished sentence by sentence`() {

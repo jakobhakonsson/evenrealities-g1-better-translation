@@ -4,11 +4,14 @@ import android.Manifest.permission.BLUETOOTH_CONNECT
 import android.Manifest.permission.BLUETOOTH_SCAN
 import android.Manifest.permission.POST_NOTIFICATIONS
 import android.Manifest.permission.RECORD_AUDIO
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
+import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -44,6 +47,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val chooseLanguage = registerForActivityResult(StartActivityForResult()) { if (it.resultCode == RESULT_OK) onLanguage() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         view = ActivityMainBinding.inflate(layoutInflater)
@@ -55,9 +60,20 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
+        Languages.load(this)
         view.main.setOnClickListener { onMainButton() }
-        view.test.setOnClickListener {
-            withPermissions(forListening = false) { start(TranslateService.ACTION_TEST) }
+        view.from.setOnClickListener { chooseLanguage.launch(LanguageActivity.intent(this, from = true)) }
+        view.to.setOnClickListener { chooseLanguage.launch(LanguageActivity.intent(this, from = false)) }
+        view.swap.setOnClickListener {
+            settings.direction.swapped()?.let { settings.direction = it }
+            onLanguage()
+        }
+        view.connect.setOnClickListener {
+            withPermissions(forListening = false) { start(TranslateService.ACTION_CONNECT) }
+        }
+        view.copyLog.setOnClickListener {
+            // Android shows its own note that something was copied.
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Connection log", view.logText.text))
         }
         showLog(savedInstanceState?.getBoolean("log") ?: false)
         view.details.setOnClickListener { showLog(view.logScroll.visibility != View.VISIBLE) }
@@ -80,7 +96,7 @@ class MainActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                combine(Ui.state, setup) { ui, setup -> ui to setup }.collect { (ui, setup) -> render(ui, setup) }
+                combine(Ui.state, setup, Languages.state) { ui, setup, _ -> ui to setup }.collect { (ui, setup) -> render(ui, setup) }
             }
         }
         lifecycleScope.launch {
@@ -142,20 +158,31 @@ class MainActivity : AppCompatActivity() {
 
     private fun showLog(show: Boolean) {
         view.logScroll.visibility = if (show) View.VISIBLE else View.GONE
+        view.copyLog.visibility = view.logScroll.visibility
         view.details.text = if (show) "Hide log" else "Show log"
         renderLog()
     }
 
     private fun renderLog() {
         if (view.logScroll.visibility != View.VISIBLE) return
-        view.logText.text = Report.text(last = 150).ifEmpty { "Nothing yet. Tap Test glasses to start." }
+        view.logText.text = Report.text(last = 150)
         view.logScroll.post { view.logScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    /** After another choice of languages. Someone who is listening goes on in the new one. */
+    private fun onLanguage() {
+        if (!setup.value.running) setup.value = Setup()
+        val ready = models.ready(settings.direction)
+        if (Ui.state.value.phase != Phase.IDLE) {
+            startService(TranslateService.intent(this, if (ready) TranslateService.ACTION_LANGUAGE else TranslateService.ACTION_STOP))
+        }
+        render(Ui.state.value, setup.value)
     }
 
     private fun onMainButton() {
         when {
-            !models.ready -> startSetup()
-            Ui.state.value.phase != Phase.IDLE -> stopService(TranslateService.intent(this, TranslateService.ACTION_STOP))
+            Ui.state.value.phase != Phase.IDLE -> startService(TranslateService.intent(this, TranslateService.ACTION_STOP))
+            !models.ready(settings.direction) -> startSetup()
             else -> withPermissions(forListening = true) {
                 start(TranslateService.ACTION_LISTEN)
                 // Once, at the moment it starts to matter. It is in the settings, too.
@@ -181,7 +208,7 @@ class MainActivity : AppCompatActivity() {
     private fun start(action: String) {
         Ui.update { it.copy(problem = null) }
         startForegroundService(
-            TranslateService.intent(this, action).putExtra(TranslateService.EXTRA_LIVE, settings.live),
+            TranslateService.intent(this, action),
         )
     }
 
@@ -189,23 +216,35 @@ class MainActivity : AppCompatActivity() {
         if (setup.value.running) return
         setup.value = Setup(running = true, step = "Starting download")
         val models = models
+        val direction = settings.direction
         background.launch {
             setup.value = try {
-                models.download { step, percent -> setup.value = Setup(true, step, percent) }
+                models.download(direction) { step, percent -> setup.value = Setup(true, step, percent) }
                 Setup()
             } catch (e: Exception) {
                 Report.add("setup failed", e)
-                Setup(step = "Setup did not finish: ${(e.cause ?: e).message}")
+                Setup(step = "The download did not finish. ${(e.cause ?: e).message}")
             }
         }
     }
 
     private fun render(ui: UiState, setup: Setup) {
-        val ready = models.ready
+        val direction = settings.direction
+        val ready = models.ready(direction)
+        val missing = models.missing(direction).joinToString(" and ") { it.name }
+        view.from.text = direction.from.name
+        view.from.contentDescription = "Translate from ${direction.from.name}"
+        view.to.text = direction.to.name
+        view.to.contentDescription = "Translate to ${direction.to.name}"
+        view.swap.isEnabled = !setup.running && direction.swapped() != null
+        view.swap.alpha = if (view.swap.isEnabled) 1f else 0.38f
+        view.from.isEnabled = !setup.running
+        view.to.isEnabled = !setup.running
         view.status.text = ui.problem ?: when {
             setup.running && setup.percent >= 0 -> "${setup.step}: ${setup.percent}%"
             setup.step.isNotEmpty() -> setup.step
-            !ready -> "First, download the languages once (about 520 MB, use Wi-Fi). After that, no internet is needed."
+            !models.speechFolder.isDirectory -> "First, choose your languages. Then download them with speech recognition (about 550 MB, use Wi-Fi). After that, no internet is needed."
+            !ready -> "$missing is not on this phone yet (about 30 MB for each language)."
             ui.phase == Phase.STARTING -> "Getting ready"
             ui.phase == Phase.LISTENING -> "Listening. You can turn the screen off."
             else -> "Ready"
@@ -213,7 +252,14 @@ class MainActivity : AppCompatActivity() {
         val listening = ui.phase == Phase.LISTENING
         view.livePanel.visibility = if (listening) View.VISIBLE else View.GONE
         view.status.visibility = if (listening && ui.problem == null) View.GONE else View.VISIBLE
-        view.glasses.text = ui.glasses
+        val failed = ui.glasses == Link.FAILED
+        view.connected.visibility = if (ui.glasses == Link.CONNECTED) View.VISIBLE else View.GONE
+        view.connect.visibility = if (ui.glasses == Link.CONNECTED) View.GONE else View.VISIBLE
+        view.connect.isEnabled = ui.glasses != Link.CONNECTING
+        view.connect.text = getString(if (ui.glasses == Link.CONNECTING) R.string.connecting_glasses else R.string.connect_glasses)
+        view.failure.visibility = if (failed) View.VISIBLE else View.GONE
+        view.glassesHelp.text = ui.glassesHelp
+        if (!failed && view.logScroll.visibility == View.VISIBLE) showLog(false)
         view.progress.visibility = if (setup.running) View.VISIBLE else View.GONE
         val keepOn = setup.running || listening && settings.keepScreenOn
         if (setup.running) {
@@ -231,14 +277,14 @@ class MainActivity : AppCompatActivity() {
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         view.main.isEnabled = !setup.running
         view.main.text = when {
-            !ready -> "Download languages"
-            ui.phase == Phase.IDLE -> "Start listening"
-            else -> "Stop"
+            ui.phase != Phase.IDLE -> "Stop"
+            !models.speechFolder.isDirectory -> "Download languages"
+            !ready -> "Download $missing"
+            else -> "Start listening"
         }
 
         view.empty.visibility = if (ui.captions.isEmpty() && ready) View.VISIBLE else View.GONE
         view.after.visibility = if (ui.captions.isNotEmpty() && ui.phase == Phase.IDLE) View.VISIBLE else View.GONE
-        view.test.isEnabled = ui.phase == Phase.IDLE
         if (ui.captions != transcript.currentList) transcript.submitList(ui.captions) { if (following) toNewest() }
     }
 

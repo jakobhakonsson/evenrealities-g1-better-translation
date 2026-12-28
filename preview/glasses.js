@@ -11,7 +11,25 @@ const G1 = (() => {
   put(5, '$023456789?BCDGHKNOPQRSTUZauvxy' + 'ÇÔÙÛÜàùûüÿäÖâáÑúÓÚ');
   put(6, '#%AVXYÀÂŸÄÁ');
   put(7, '&@MWmw~');
-  const swap = { '‘': "'", '’': "'", '“': '"', '”': '"', '„': '"', '–': '-', '—': '-', '…': '...', '\u00a0': ' ', '€': 'EUR ' };
+  put(1, 'ı');
+  put(2, 'ĳÌì');
+  put(3, 'łřťț');
+  put(4, 'ĲšžòõþćčĘęĚěğńňśşźżșő');
+  put(5, 'ẞŠŽÐÒÕÞãåðøýąĆČĎĞŁŃŇŘŚŞŤŮůŹŻăȘȚŐŰű');
+  put(6, 'ÃÅØÝĄďĂ');
+  put(8, 'Ææ');
+  put(1, 'і');
+  put(2, 'Іїј');
+  put(3, 'Ї');
+  put(4, 'ГЃЈгѓґкќпџ');
+  put(5, 'ҐЕЁКЌПРЅабвеёзийлнорстхчцьѕєэћяђ');
+  put(6, 'БВЗИЙЛНОСТУЎХЧЦЏЬЄЭЯджмуўфшщыъю');
+  put(7, 'АДЫЋ');
+  put(8, 'ЖМФШЪЮЂњ');
+  put(9, 'Щљ');
+  put(10, 'Њ');
+  put(12, 'Љ');
+  const swap = { '‘': "'", '’': "'", '“': '"', '”': '"', '„': '"', '–': '-', '—': '-', '…': '...', '\u00a0': ' ', '€': 'EUR ', 'đ': 'd', 'Đ': 'Ð', 'ħ': 'h', 'Ħ': 'H', 'œ': 'oe', 'Œ': 'OE' };
 
   const advance = c => ((widths.get(c) ?? 6) + 1) * 2;
   const width = s => [...s].reduce((sum, c) => sum + advance(c), 0);
@@ -52,7 +70,7 @@ const G1 = (() => {
     render(lines) { return this.captions.flatMap(c => wrap(c.english)).slice(-lines); }
   }
 
-  const abbreviations = new Set('dhr. mevr. mw. dr. drs. ir. ing. mr. prof. st. nr. bijv. bv. enz. o.a. d.w.z. m.b.t. t/m. ca. blz. tel. jl.'.split(' '));
+  const abbreviations = new Set('dhr. mevr. mw. dr. drs. ir. ing. mr. prof. st. nr. bijv. bv. enz. o.a. d.w.z. m.b.t. t/m. ca. blz. tel. jl. fr. hr. hrn. z.b. bzw. mrs. ms. sr. sra. sig. sig.ra t.ex. f.eks. bl.a. np. tzv. т.е.'.split(' '));
   function sentences(text) {
     const out = [], words = text.trim().split(/\s+/).filter(Boolean);
     let current = [];

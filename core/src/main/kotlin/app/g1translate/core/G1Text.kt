@@ -19,12 +19,34 @@ object G1Text {
         put(5, "$023456789?BCDGHKNOPQRSTUZauvxy" + "ÇÔÙÛÜàùûüÿäÖâáÑúÓÚ")
         put(6, "#%AVXYÀÂŸÄÁ")
         put(7, "&@MWmw~")
+        // The rest of the Latin letters in firmware 1.5.6.
+        put(1, "ı")
+        put(2, "ĳÌì")
+        put(3, "łřťț")
+        put(4, "ĲšžòõþćčĘęĚěğńňśşźżșő")
+        put(5, "ẞŠŽÐÒÕÞãåðøýąĆČĎĞŁŃŇŘŚŞŤŮůŹŻăȘȚŐŰű")
+        put(6, "ÃÅØÝĄďĂ")
+        put(8, "Ææ")
+        // Cyrillic in firmware 1.5.6.
+        put(1, "і")
+        put(2, "Іїј")
+        put(3, "Ї")
+        put(4, "ГЃЈгѓґкќпџ")
+        put(5, "ҐЕЁКЌПРЅабвеёзийлнорстхчцьѕєэћяђ")
+        put(6, "БВЗИЙЛНОСТУЎХЧЦЏЬЄЭЯджмуўфшщыъю")
+        put(7, "АДЫЋ")
+        put(8, "ЖМФШЪЮЂњ")
+        put(9, "Щљ")
+        put(10, "Њ")
+        put(12, "Љ")
     }
     private const val UNKNOWN_WIDTH = 6
 
     private val replacements = mapOf(
         '\u2018' to "'", '\u2019' to "'", '\u201C' to "\"", '\u201D' to "\"", '\u201E' to "\"",
         '\u2013' to "-", '\u2014' to "-", '\u2026' to "...", '\u00A0' to " ", '\u20AC' to "EUR ",
+        // Letters without a glyph that don't come apart into a plain letter and an accent.
+        '\u0111' to "d", '\u0110' to "\u00D0", '\u0127' to "h", '\u0126' to "H", '\u0153' to "oe", '\u0152' to "OE",
     )
 
     fun width(text: String): Int = text.sumOf { ((widths[it] ?: UNKNOWN_WIDTH) + 1) * 2 }

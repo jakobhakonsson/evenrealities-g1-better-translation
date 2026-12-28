@@ -76,7 +76,7 @@
                 android:text="Show words while the person is talking" />
 
             <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/onlyDutch"
+                android:id="@+id/onlyChosen"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="56dp"
@@ -86,7 +86,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
-                android:text="Shows Dutch only. A change counts from the next time you start listening."
+                android:text="Only shows the language you translate from. Not available for Estonian and Maltese. A change counts from the next time you start listening."
                 android:textAppearance="?attr/textAppearanceBodyMedium"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 

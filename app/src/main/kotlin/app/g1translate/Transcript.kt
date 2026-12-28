@@ -19,9 +19,9 @@ class Transcript : ListAdapter<Caption, Transcript.Row>(Difference) {
 
     override fun onBindViewHolder(row: Row, position: Int) {
         val caption = getItem(position)
-        row.view.english.text = caption.english
-        row.view.dutch.text = caption.source
-        row.view.english.alpha = if (caption.isFinal) 1f else 0.65f
+        row.view.translation.text = caption.translation
+        row.view.original.text = caption.source
+        row.view.translation.alpha = if (caption.isFinal) 1f else 0.65f
         row.view.root.setOnLongClickListener { view ->
             // Android shows its own note that something was copied.
             view.context.getSystemService(ClipboardManager::class.java)
@@ -38,6 +38,6 @@ class Transcript : ListAdapter<Caption, Transcript.Row>(Difference) {
     }
 
     companion object {
-        fun text(caption: Caption) = "${caption.source}\n${caption.english}"
+        fun text(caption: Caption) = "${caption.source}\n${caption.translation}"
     }
 }

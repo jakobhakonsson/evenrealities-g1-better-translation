@@ -31,7 +31,7 @@ import java.util.concurrent.TimeUnit
 class G1Glasses(
     private val context: Context,
     private val settings: Settings,
-    private val onStatus: (text: String, connected: Boolean) -> Unit,
+    private val onStatus: (text: String, link: Link) -> Unit,
 ) {
     private val manager = context.getSystemService(BluetoothManager::class.java)
     private val adapter = manager.adapter
@@ -44,7 +44,10 @@ class G1Glasses(
     private var shown: String? = null
     @Volatile private var closing = false
     private var sequence = 0
-    private var lastStatus = ""
+    private var lastStatus: Pair<String, Link>? = null
+    /** Attempts to find and connect both arms since they last worked. */
+    @Volatile private var failedRounds = 0
+    private var hurry = false
     private var currentPair: String? = null
 
     private val linker = Thread(::linkLoop, "glasses-link").apply { start() }
@@ -54,6 +57,27 @@ class G1Glasses(
         wanted = text
         if (text == shown) Live.unsentSince = 0 else if (Live.unsentSince == 0L) Live.unsentSince = Live.now()
         lock.notifyAll()
+    }
+
+    /** Starts over, after it had failed. */
+    fun retry() {
+        failedRounds = 0
+        status("Glasses: trying again")
+        synchronized(lock) {
+            hurry = true
+            lock.notifyAll()
+        }
+    }
+
+    /** Waits before the next attempt, unless someone asks for it. */
+    private fun pause(ms: Long) = synchronized(lock) {
+        val end = System.nanoTime() + ms * 1_000_000
+        while (!hurry && !closing) {
+            val left = (end - System.nanoTime()) / 1_000_000
+            if (left <= 0) break
+            lock.wait(left)
+        }
+        hurry = false
     }
 
     /** Leaves the text screen and disconnects. May take a few seconds; don't call on the main thread. */
@@ -75,7 +99,6 @@ class G1Glasses(
     // Connecting
 
     private fun linkLoop() {
-        var failedRounds = 0
         try {
             while (!closing) {
                 if (bothReady()) {
@@ -85,15 +108,15 @@ class G1Glasses(
                     continue
                 }
                 if (adapter?.isEnabled != true) {
-                    status("Glasses: turn on Bluetooth")
-                    Thread.sleep(2_000)
+                    status(BLUETOOTH_OFF, Link.FAILED)
+                    pause(2_000)
                     continue
                 }
                 if (failedRounds == 0) status("Glasses: searching")
                 val devices = locate(failedRounds)
                 if (devices == null) {
                     failedRounds++
-                    status("Glasses: not found nearby. $HELP")
+                    status("Glasses: not found nearby")
                 } else {
                     // The left side first and alone: Android handles overlapping attempts badly.
                     for (arm in arms) if (!arm.ready && !closing) {
@@ -101,9 +124,9 @@ class G1Glasses(
                         if (!ok && !devices.nearby) break
                     }
                     if (bothReady()) settings.lastPair = devices.pair else failedRounds++
-                    armStatus(if (failedRounds >= 2) "\n$HELP" else "")
+                    armStatus()
                 }
-                if (!bothReady()) Thread.sleep((2_000L * failedRounds).coerceIn(1_000, 10_000))
+                if (!bothReady()) pause((2_000L * failedRounds).coerceIn(1_000, 10_000))
             }
         } catch (_: InterruptedException) {
             // Closing.
@@ -179,15 +202,22 @@ class G1Glasses(
         }
     }
 
-    private fun armStatus(extra: String = "") = status(
-        if (bothReady()) "Glasses: connected" else "Glasses: left ${left.step}, right ${right.step}$extra",
+    private fun armStatus() = status(
+        if (bothReady()) "Glasses: connected" else "Glasses: left ${left.step}, right ${right.step}",
     )
 
-    private fun status(text: String) {
+    private fun linkNow() = when {
+        bothReady() -> Link.CONNECTED
+        // The first attempt often fails for no lasting reason.
+        failedRounds >= 2 -> Link.FAILED
+        else -> Link.CONNECTING
+    }
+
+    private fun status(text: String, link: Link = linkNow()) {
         Live.glassesConnected = bothReady()
-        if (text == lastStatus) return
-        lastStatus = text
-        onStatus(text, bothReady())
+        if (text to link == lastStatus) return
+        lastStatus = text to link
+        onStatus(text, link)
     }
 
     // Sending
@@ -440,19 +470,19 @@ class G1Glasses(
         }
     }
 
-    private companion object {
-        const val HELP = "Take them out of the case, force stop the Even app, and switch Bluetooth off and on."
-        const val DROPPED = "the link dropped"
-        const val SCAN_MS = 10_000L
-        const val BOND_MS = 30_000L
-        const val LINK_MS = 32_000L // Android itself gives up after 30 seconds.
-        const val GUESS_MS = 8_000L
-        const val STEP_MS = 10_000L
-        const val PACKET_SIZE_MS = 3_000L
-        const val SETTLE_MS = 500L
-        const val HEARTBEAT_MS = 8_000L
-        const val SLOW_MS = 700L
-        const val REPLY_MS = 1_000L
-        const val MAX_UNANSWERED = 5
+    companion object {
+        const val BLUETOOTH_OFF = "Glasses: turn on Bluetooth"
+        private const val DROPPED = "the link dropped"
+        private const val SCAN_MS = 10_000L
+        private const val BOND_MS = 30_000L
+        private const val LINK_MS = 32_000L // Android itself gives up after 30 seconds.
+        private const val GUESS_MS = 8_000L
+        private const val STEP_MS = 10_000L
+        private const val PACKET_SIZE_MS = 3_000L
+        private const val SETTLE_MS = 500L
+        private const val HEARTBEAT_MS = 8_000L
+        private const val SLOW_MS = 700L
+        private const val REPLY_MS = 1_000L
+        private const val MAX_UNANSWERED = 5
     }
 }

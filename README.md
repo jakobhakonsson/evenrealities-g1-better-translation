@@ -1,6 +1,6 @@
 # G1 Translate
 
-Android app that listens to Dutch with the phone's microphone, translates it to English on the phone, and shows it on Even Realities G1 glasses. No internet needed after the first setup.
+Android app that listens with the phone's microphone, translates on the phone, and shows it on Even Realities G1 glasses. No internet needed after the first setup.
 
 ## How it works
 
@@ -8,6 +8,10 @@ Android app that listens to Dutch with the phone's microphone, translates it to 
 - `app`: Android screen, background service, Bluetooth, and the one-time model download.
 
 `CaptionSource` in `core` is the place to add another engine, such as an online service.
+
+## Languages
+
+The speech model hears 25 languages and has no setting for one. `tools/languages.py` makes the files that hold it to the chosen language. Translation covers more languages, each a download of about 30 MB, and the app offers those whose letters the font of the G1 has.
 
 ## Build
 
@@ -30,6 +34,6 @@ To try recordings (16 kHz mono WAV) on a Linux computer, unpack the speech model
 
 - Speech recognition: NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0), run with sherpa-onnx (Apache-2.0)
 - Speech detection: Silero VAD (MIT)
-- Preference for Dutch: word frequencies from [wordfreq](https://github.com/rspeer/wordfreq) (CC BY-SA 4.0), which also covers `dutch_tokens.bin` and `dutch_words.txt`
+- Preference for the chosen language: word frequencies from [wordfreq](https://github.com/rspeer/wordfreq) (CC BY-SA 4.0), which also covers the files in `app/src/main/assets/languages`
 - Translation: Google ML Kit
 - Glasses protocol: Even Realities EvenDemoApp; font widths: MentraOS (Apache-2.0)

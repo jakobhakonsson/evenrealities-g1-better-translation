@@ -108,6 +108,7 @@ class FakeGatt {
 class G1GlassesTest {
     private val app: Application = RuntimeEnvironment.getApplication()
     private val statuses = CopyOnWriteArrayList<String>()
+    private val links = CopyOnWriteArrayList<Link>()
     private lateinit var glasses: G1Glasses
 
     @Before fun setUp() {
@@ -167,7 +168,7 @@ class G1GlassesTest {
 
     @After fun tearDown() = glasses.close()
 
-    private fun open() { glasses = G1Glasses(app, Settings(app)) { text, _ -> statuses += text } }
+    private fun open() { glasses = G1Glasses(app, Settings(app)) { text, link -> statuses += text; links += link } }
 
     private fun waitFor(what: String, condition: () -> Boolean) {
         val end = System.nanoTime() + 20_000_000_000
@@ -186,6 +187,7 @@ class G1GlassesTest {
             Fake.log.filterNot { "text" in it },
         )
         assertEquals("Glasses: connected", statuses.last())
+        assertEquals(listOf(Link.CONNECTING, Link.CONNECTED), links.distinct())
     }
 
     @Test fun `a phone that never confirms the packet size does not get stuck`() {
@@ -203,6 +205,16 @@ class G1GlassesTest {
         onePair(); open(); glasses.show("Hello"); shows("Hello")
         assertTrue(statuses.any { "left not reachable, right ready" in it })
         assertTrue("LEFT dropped, status 133" in Report.text())
+    }
+
+    @Test fun `two failed attempts count as failed, and trying again starts over`() {
+        Fake.linkStatuses = ArrayDeque(List(4) { 133 })
+        onePair(); open(); glasses.show("Hello")
+        waitFor("never failed") { links.lastOrNull() == Link.FAILED }
+        glasses.retry()
+        waitFor("did not start over") { Link.CONNECTING in links.drop(links.indexOf(Link.FAILED)) }
+        shows("Hello")
+        assertEquals(Link.CONNECTED, links.last())
     }
 
     @Test fun `the text comes back after the glasses drop out`() {

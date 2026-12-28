@@ -9,9 +9,14 @@ import java.time.temporal.ChronoUnit
 
 enum class Phase { IDLE, STARTING, LISTENING }
 
+/** [FAILED] is a state to stay in: while listening, more attempts go on behind it. */
+enum class Link { NONE, CONNECTING, CONNECTED, FAILED }
+
 data class UiState(
     val phase: Phase = Phase.IDLE,
-    val glasses: String = "Glasses: not connected",
+    val glasses: Link = Link.NONE,
+    /** What to do about [Link.FAILED]. */
+    val glassesHelp: String = "",
     val problem: String? = null,
     val captions: List<Caption> = emptyList(),
 )
@@ -29,7 +34,7 @@ object Ui {
             at < 0 -> s.captions + caption
             else -> s.captions.toMutableList().also { it[at] = caption }
         }
-        s.copy(captions = list.filter { it.english.isNotBlank() }.takeLast(MAX_CAPTIONS))
+        s.copy(captions = list.filter { it.translation.isNotBlank() }.takeLast(MAX_CAPTIONS))
     }
 }
 

@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">G1 Translate</string>
+    <string name="option_value">%1$s: %2$s</string>
+    <style name="AppTheme" parent="Theme.Material3.DayNight.NoActionBar" />
+</resources>

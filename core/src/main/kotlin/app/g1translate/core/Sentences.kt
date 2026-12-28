@@ -1,0 +1,27 @@
+package app.g1translate.core
+
+object Sentences {
+    private val abbreviations = setOf(
+        "dhr.", "mevr.", "mw.", "dr.", "drs.", "ir.", "ing.", "mr.", "prof.", "st.", "nr.",
+        "bijv.", "bv.", "enz.", "o.a.", "d.w.z.", "m.b.t.", "t/m.", "ca.", "blz.", "tel.", "jl.",
+    )
+
+    /** Splits at sentence ends. A last sentence without end punctuation is included. */
+    fun split(text: String): List<String> {
+        val out = mutableListOf<String>()
+        val current = mutableListOf<String>()
+        val words = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        for ((i, word) in words.withIndex()) {
+            current += word
+            val next = words.getOrNull(i + 1)
+            val ends = word.last() in ".?!" && word.lowercase() !in abbreviations &&
+                (next == null || !next.first().isLowerCase())
+            if (ends) {
+                out += current.joinToString(" ")
+                current.clear()
+            }
+        }
+        if (current.isNotEmpty()) out += current.joinToString(" ")
+        return out
+    }
+}

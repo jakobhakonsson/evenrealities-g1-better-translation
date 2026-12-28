@@ -1,0 +1,42 @@
+package app.g1translate.core
+
+import java.io.File
+import javax.sound.sampled.AudioSystem
+
+/**
+ * Args: model folder, detector file, threads, "live" or "fast", then WAV files (16 kHz mono).
+ * "live" plays the files at normal speed. Prints Dutch only: Google's translator needs Android.
+ */
+fun main(args: Array<String>) {
+    val (folder, detectorFile, threads, mode) = args
+    val speech = ParakeetSpeech(File(folder), threads.toInt())
+    val detector = SileroDetector(File(detectorFile))
+    for (path in args.drop(4)) {
+        val samples = read(File(path))
+        val silence = FloatArray(Segmenter.SAMPLE_RATE)
+        val started = System.nanoTime()
+        fun ms() = (System.nanoTime() - started) / 1_000_000
+        val source = LocalCaptionSource(
+            detector, speech, { it }, live = mode == "live",
+            onCaption = { println("${if (it.isFinal) "FINAL" else "live "} ${ms()} #${it.id} ${it.source}") },
+            onError = { throw it },
+            onTiming = { audio, decode, final -> if (mode == "live") println("time  audio=$audio decode=$decode final=$final") },
+        )
+        println("FILE ${File(path).name} ${samples.size * 1000L / Segmenter.SAMPLE_RATE}")
+        for (chunk in (samples + silence).toList().chunked(1600)) {
+            source.feed(chunk.toFloatArray())
+            if (mode == "live") Thread.sleep(100)
+        }
+        source.close()
+    }
+    detector.close()
+    speech.close()
+}
+
+private fun read(file: File): FloatArray = AudioSystem.getAudioInputStream(file).use { input ->
+    val format = input.format
+    require(format.sampleRate == 16_000f && format.channels == 1) { "$file: $format" }
+    val bytes = java.nio.ByteBuffer.wrap(input.readAllBytes()).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    if (format.sampleSizeInBits == 32) FloatArray(bytes.remaining() / 4) { bytes.float }
+    else FloatArray(bytes.remaining() / 2) { bytes.short / 32768f }
+}

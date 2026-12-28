@@ -1,0 +1,178 @@
+package app.g1translate.core
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class CoreTest {
+    private fun window(value: Float = 0f) = FloatArray(Segmenter.WINDOW) { value }
+
+    // Protocol
+
+    @Test fun `text packet matches the documented layout`() {
+        val packet = G1Protocol.text("Hi", 7).single()
+        assertEquals(listOf<Byte>(0x4E, 7, 1, 0, 0x71, 0, 0, 1, 1), packet.take(9))
+        assertEquals("Hi\n", packet.drop(9).toByteArray().decodeToString())
+    }
+
+    @Test fun `long text is split without breaking characters and fits the link`() {
+        val text = "é".repeat(400)
+        val packets = G1Protocol.text(text, 300)
+        assertTrue(packets.all { it.size <= G1Protocol.MTU - 3 })
+        assertEquals(packets.indices.toList(), packets.map { it[3].toInt() })
+        assertTrue(packets.all { it[2].toInt() == packets.size })
+        assertEquals(text + "\n", packets.joinToString("") { it.drop(9).toByteArray().decodeToString() })
+    }
+
+    @Test fun `empty text blanks the screen`() =
+        assertEquals(" \n", G1Protocol.text("", 0).single().drop(9).toByteArray().decodeToString())
+
+    @Test fun `arm names are recognised`() {
+        assertEquals(G1Protocol.ArmName("45", G1Protocol.Side.LEFT), G1Protocol.parseName("G1_45_L_92333"))
+        assertEquals(G1Protocol.ArmName("7", G1Protocol.Side.RIGHT), G1Protocol.parseName("Even G1_7_R_1A2B3C"))
+        assertNull(G1Protocol.parseName("Galaxy Buds"))
+        assertNull(G1Protocol.parseName(null))
+    }
+
+    @Test fun `replies are understood`() {
+        assertTrue(G1Protocol.isSuccess(byteArrayOf(0x4E, 0xC9.toByte())))
+        assertTrue(!G1Protocol.isSuccess(byteArrayOf(0x4E, 0xCA.toByte())))
+        assertTrue(!G1Protocol.isSuccess(byteArrayOf()))
+    }
+
+    // Layout
+
+    @Test fun `wrapped lines fit and keep every word`() {
+        val text = "The quick brown fox jumps over the lazy dog while Willem mumbles something about windmills. ".repeat(4).trim()
+        val lines = G1Text.wrap(text)
+        assertTrue(lines.size > 1 && lines.all { G1Text.width(it) <= G1Text.WIDTH })
+        assertEquals(text, lines.joinToString(" "))
+    }
+
+    @Test fun `an endless word is broken up`() {
+        val lines = G1Text.wrap("m".repeat(200))
+        assertTrue(lines.all { G1Text.width(it) <= G1Text.WIDTH })
+        assertEquals(200, lines.sumOf { it.length })
+    }
+
+    @Test fun `unsupported characters are replaced`() =
+        assertEquals("\"It's\" - EUR 5... cafe\u0301 S".let { "\"It's\" - EUR 5... café S" },
+            G1Text.sanitize("“It’s” – €5… cafe\u0301 Ş"))
+
+    @Test fun `screen shows the newest lines and ignores late live text`() {
+        val screen = CaptionScreen()
+        for (i in 1L..8L) screen.update(Caption(i, "", "Line $i", true))
+        assertEquals((4..8).joinToString("\n") { "Line $it" }, screen.render())
+        screen.update(Caption(8, "", "late", false))
+        assertTrue(screen.render().endsWith("Line 8"))
+        screen.clear()
+        assertEquals("", screen.render())
+    }
+
+    // Text handling
+
+    @Test fun `only repeated words become stable and they are never withdrawn`() {
+        val stable = StableText()
+        assertEquals("", stable.update("Ik heb"))
+        assertEquals("Ik heb", stable.update("Ik heb gisteren"))
+        assertEquals("Ik heb gisteren,", stable.update("Ik heb gisteren, met"))
+        assertEquals("Ik heb gisteren,", stable.update("Ik had"))
+    }
+
+    @Test fun `sentences split around abbreviations and decimals`() = assertEquals(
+        listOf("Dat is dhr. Jansen.", "Hij is er o.a. voor jou!", "Kost 3.50 euro?", "En dan"),
+        Sentences.split("Dat is dhr. Jansen. Hij is er o.a. voor jou! Kost 3.50 euro? En dan"),
+    )
+
+    // Segmenting
+
+    @Test fun `a pause ends an utterance and the start is not clipped`() {
+        val segmenter = Segmenter()
+        repeat(30) { assertNull(segmenter.add(window(0.1f), 0f)) }
+        repeat(40) { assertNull(segmenter.add(window(1f), 0.9f)) }
+        val done = (1..40).firstNotNullOf { segmenter.add(window(0.1f), 0f) }
+        assertEquals(40, done.samples.count { it == 1f } / Segmenter.WINDOW)
+        assertEquals(0.1f, done.samples.first())
+        assertNull(segmenter.activeId)
+    }
+
+    @Test fun `nonstop speech is cut at the quietest moment without losing audio`() {
+        val segmenter = Segmenter()
+        val out = mutableListOf<Segmenter.Utterance>()
+        for (i in 0 until 1000) segmenter.add(window(i.toFloat()), if (i == 400) 0.4f else 0.9f)?.let { out += it }
+        segmenter.flush()?.let { out += it }
+        assertTrue(out.size >= 3)
+        assertTrue(out.all { it.samples.size <= 14.1 * Segmenter.SAMPLE_RATE })
+        assertEquals(400f, out[0].samples.last())
+        assertEquals((0 until 1000).map { it.toFloat() }, out.flatMap { u -> u.samples.toList().chunked(Segmenter.WINDOW).map { it[0] } })
+        assertEquals(out.map { it.id }.distinct(), out.map { it.id })
+    }
+
+    @Test fun `settings can change while listening`() {
+        var pause = 900
+        val segmenter = Segmenter(pauseMs = { pause })
+        repeat(20) { segmenter.add(window(), 0.9f) }
+        repeat(20) { assertNull(segmenter.add(window(), 0f)) }
+        pause = 300
+        assertNotNull(segmenter.add(window(), 0f))
+
+        var lines = 5
+        val screen = CaptionScreen { lines }
+        for (i in 1L..3L) screen.update(Caption(i, "", "Line $i", true))
+        lines = 1
+        assertEquals("Line 3", screen.render())
+    }
+
+    @Test fun `a click is not an utterance`() {
+        val segmenter = Segmenter()
+        repeat(3) { segmenter.add(window(), 0.9f) }
+        repeat(40) { assertNull(segmenter.add(window(), 0f)) }
+        assertNull(segmenter.activeId)
+    }
+
+    // Whole pipeline, with stand-in engines
+
+    @Test fun `every utterance gets one final caption in order`() {
+        val captions = java.util.Collections.synchronizedList(mutableListOf<Caption>())
+        val source = LocalCaptionSource(
+            detector = { it[0] },
+            speech = { "Zin van ${it.size}." },
+            translator = { Thread.sleep(20); "EN $it" },
+            live = true,
+            onCaption = { captions += it },
+        )
+        repeat(5) {
+            repeat(40) { source.feed(window(1f)) }
+            repeat(30) { source.feed(window(0f)) }
+        }
+        source.feed(FloatArray(0))
+        source.close()
+        assertEquals(listOf(0L, 1, 2, 3, 4), captions.filter { it.isFinal }.map { it.id })
+        val lastSeen = mutableSetOf<Long>()
+        for (c in captions) { assertTrue(c.id !in lastSeen); if (c.isFinal) lastSeen += c.id }
+        assertTrue(captions.all { it.english == "EN ${it.source}" })
+    }
+
+    @Test fun `a failing translation is reported and does not stop later ones`() {
+        var error: Throwable? = null
+        var calls = 0
+        val captions = mutableListOf<Caption>()
+        val source = LocalCaptionSource(
+            detector = { it[0] },
+            speech = { "Hallo ${it.size + calls++}." },
+            translator = { if (error == null) error("offline") else it },
+            live = false,
+            onCaption = { captions += it },
+            onError = { error = it },
+        )
+        repeat(2) {
+            repeat(20) { source.feed(window(1f)) }
+            repeat(30) { source.feed(window(0f)) }
+        }
+        source.close()
+        assertNotNull(error)
+        assertEquals(1, captions.size)
+    }
+}

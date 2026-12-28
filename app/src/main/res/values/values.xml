@@ -1,5 +1,8 @@
 <resources>
     <string name="app_name">G1 Translate</string>
     <string name="option_value">%1$s: %2$s</string>
+    <string name="which_glasses">Which glasses to use (from the next connection)</string>
+    <string name="any_glasses">Whichever is nearby</string>
+    <string name="glasses_number">G1 number %1$s</string>
     <style name="AppTheme" parent="Theme.Material3.DayNight.NoActionBar" />
 </resources>

@@ -37,13 +37,17 @@ object Ui {
 object Report {
     private val lines = ArrayDeque<String>()
 
+    /** Goes up with every line, so the screen knows when to read [text] again. */
+    val count = MutableStateFlow(0)
+
     @Synchronized
     fun add(line: String, error: Throwable? = null) {
         Log.i("G1Translate", line, error)
         lines.addLast("${LocalTime.now().truncatedTo(ChronoUnit.MILLIS)} $line${error?.let { " ($it)" } ?: ""}")
         if (lines.size > 600) lines.removeFirst()
+        count.value++
     }
 
     @Synchronized
-    fun text() = lines.joinToString("\n")
+    fun text(last: Int = Int.MAX_VALUE) = lines.takeLast(last).joinToString("\n")
 }

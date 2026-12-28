@@ -12,6 +12,16 @@ class Settings(context: Context) {
         get() = store.getBoolean("live", true)
         set(value) = store.edit().putBoolean("live", value).apply()
 
+    /** The number of the glasses to use, such as 55 in "Even G1_55_L_1A2B3C", or null for any. */
+    var pair: String?
+        get() = store.getString("pair", null)
+        set(value) = store.edit().putString("pair", value).apply()
+
+    /** The glasses that connected last. */
+    var lastPair: String?
+        get() = store.getString("lastPair", null)
+        set(value) = store.edit().putString("lastPair", value).apply()
+
     var pauseMs by int(PAUSE)
     var lines by int(LINES)
     var updateGapMs by int(UPDATE_GAP)

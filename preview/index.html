@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>G1 screen preview</title>
+<meta name="claude:search" content="A simulator of the Even Realities G1 glasses display. Pick a screen of the translation app from a menu and see it in green on black at 640 by 200 pixels, change the display settings, type your own text, or play Dutch recordings with moving English subtitles. Black page, green pixels. Also called a G1 emulator or subtitle mock-up.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#000;--side:#0a120c;--ink:#d9eadd;--dim:#93ab99;--line:#24382a;--on:#3dff6e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--side);color:var(--ink);font:16px/1.5 Roboto,system-ui,sans-serif;overflow-x:clip}
+header,main,footer{padding-inline:max(4vw,16px);max-width:1320px;margin:auto}
+#stage{background:var(--bg);border-bottom:1px solid var(--line)}
+header{padding-block:18px 0;display:flex;flex-wrap:wrap;gap:4px 20px;align-items:baseline}
+h1{font-size:clamp(22px,3vw,30px);line-height:1.1;margin:0;font-weight:500}
+header p{margin:0;color:var(--dim)}
+#view{display:grid;place-items:center;padding:20px 16px 12px}
+canvas{display:block;outline:1px solid var(--line)}
+#caption{max-width:1320px;margin:auto;padding:0 max(4vw,16px) 18px;min-height:4.4em}
+#caption b{font-weight:500}#caption span{color:var(--dim)}
+main{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:32px clamp(28px,5vw,72px);padding-block:26px}
+h2{font-size:18px;font-weight:500;margin:0 0 10px}
+fieldset{border:0;margin:0;padding:0}
+#menu label{display:flex;align-items:center;min-height:44px;padding:4px 12px;border-bottom:1px solid var(--line);cursor:pointer}
+#menu input{position:absolute;opacity:0}
+#menu label:has(:checked){background:var(--on);color:#001a07;font-weight:500}
+#menu label:has(:focus-visible),button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+section+section{margin-top:28px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;margin-bottom:12px}
+.row output{color:var(--on);font-weight:500}
+.row input{grid-column:1/-1;width:100%;height:32px;accent-color:var(--on);margin:0}
+.tick{display:flex;gap:10px;align-items:center;min-height:44px}.tick input{width:20px;height:20px;accent-color:var(--on)}
+textarea,select,button{font:inherit;color:inherit;background:#000;border:1px solid #46654e;border-radius:4px;padding:9px 12px;min-height:44px}
+textarea{width:100%;display:block;resize:vertical}select{width:100%}
+button{cursor:pointer;background:var(--on);color:#001a07;border-color:var(--on);font-weight:500;padding-inline:22px}
+.play{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px}
+.hint{color:var(--dim);font-size:15px;margin:8px 0 0}
+#heard{min-height:3em}
+footer{border-top:1px solid var(--line);padding-block:24px 48px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px 40px}
+footer p{margin:0 0 8px;max-width:66ch}
+footer small{grid-column:1/-1;font-size:13px;color:var(--dim)}a{color:inherit}
+@media(max-width:640px){main{grid-template-columns:minmax(0,1fr)}}
+</style></head><body>
+<div id="stage">
+<header><h1>G1 screen preview</h1><p id="size">640 × 200 pixels</p></header>
+<div id="view"><canvas id="lens" width="640" height="200" role="img" aria-label="Glasses display"></canvas></div>
+<div id="caption" aria-live="polite"><b id="name"></b><br><span id="when"></span></div>
+</div>
+<main>
+<div>
+<section><h2>Screens in the app now</h2><fieldset id="menu" aria-label="Screens"></fieldset></section>
+</div>
+<div>
+<section><h2>Settings, same as in the app</h2>
+<div class="row"><label for="lines">Lines on the glasses</label><output id="linesOut"></output><input type="range" id="lines" min="1" max="5" step="1"></div>
+<div class="row"><label for="gap">Time between text changes</label><output id="gapOut"></output><input type="range" id="gap" min="200" max="2000" step="200"></div>
+<div class="row"><label for="blank">Clear the glasses after silence</label><output id="blankOut"></output><input type="range" id="blank" min="5" max="60" step="5"></div>
+<div class="row"><label for="pause">Pause that ends a sentence</label><output id="pauseOut"></output><input type="range" id="pause" min="300" max="1500" step="300"></div>
+<label class="tick"><input type="checkbox" id="live"> Show words while the person is talking</label>
+<label class="tick"><input type="checkbox" id="frame"> Outline the text area (guide only, not on the glasses)</label>
+<p class="hint">Only the number of lines changes a still screen. The others show when you play a recording.</p>
+</section>
+<section><h2>Play Dutch speech</h2>
+<div class="play"><select id="clip" aria-label="Recording"></select><button id="play" type="button">Play</button></div>
+<p class="hint" id="heard">The English appears above, timed as the app produced it.</p>
+</section>
+<section><h2>Your own text</h2>
+<textarea id="own" rows="3" aria-label="Your own English text" placeholder="Type English. Each new line is a new sentence from the speaker."></textarea>
+</section>
+</div>
+</main>
+<footer>
+<div><h2>Same as the app</h2><p>Line breaks, which lines stay visible, and the settings. The subtitles come from the app's own listening code, run on these recordings.</p></div>
+<div><h2>Different from real glasses</h2><p>The letter shapes and the text's exact position are my approximation, though each letter's width is right. Real glasses show the green floating over the world, not on black.</p></div>
+<div><h2>Different from your phone</h2><p>A stand-in translator made the English, because Google's only runs on Android. The timing is from a test computer, plus an assumed 0.1 seconds for Bluetooth.</p></div>
+<small>Display size: <a href="https://www.evenrealities.com/en-MO/g1">Even Realities</a>. Recordings: <a href="https://huggingface.co/datasets/google/fleurs">FLEURS</a> by Google, CC BY 4.0, volume adjusted. Letter widths: MentraOS.</small>
+</footer>
+<script src="glasses.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const done = (...t) => t.map((english, id) => ({ id, english, final: true }));
+const SCREENS = [
+  { id: 'test', name: 'Glasses test', when: 'After you tap Test glasses. Disappears after the silence time, then disconnects.',
+    captions: done('Hello from your phone! If you can read this, the glasses work.') },
+  { id: 'listening', name: 'Ready and listening', when: 'After you tap Start listening, until someone speaks.', captions: done('Listening...') },
+  { id: 'talking', name: 'Someone is talking', when: 'The last line is still growing and may change. It looks the same as finished text.',
+    captions: done('Good that you could come.', 'Did you find it easily, or did you have to') },
+  { id: 'one', name: 'One finished sentence', when: 'After a pause. A single line sits at the top.', captions: done('Did you find it easily?') },
+  { id: 'several', name: 'Several short sentences', when: 'Each sentence starts on a new line.',
+    captions: done('Good morning!', 'Did you sleep well?', 'I have already made coffee.', 'Would you like some milk in it?') },
+  { id: 'full', name: 'Full screen', when: 'New lines push the oldest lines off the top.',
+    captions: done('We used to live near the harbour, but it got far too busy there in summer.',
+      'So we moved out to the village, which was the best decision we ever made.',
+      'The children can cycle to school, and I am still at work within half an hour.') },
+  { id: 'blank', name: 'After a silence', when: 'Nothing is shown, so your view is clear.', captions: [] },
+  { id: 'own', name: 'Your own text', when: 'What you typed below, laid out by the app\u2019s rules.', captions: null },
+];
+$('menu').innerHTML = SCREENS.map(s => `<label><input type="radio" name="screen" value="${s.id}" id="s-${s.id}">${s.name}</label>`).join('');
+
+// Settings, remembered in this browser
+const DEFAULTS = { screen: 'talking', lines: 5, gap: 200, blank: 15, pause: 600, live: true, frame: false, own: 'Type something here to see how it fits on the glasses.', clip: '' };
+let state = { ...DEFAULTS };
+try { state = { ...state, ...JSON.parse(localStorage.getItem('g1-preview') || '{}') }; } catch {}
+const seconds = ms => ms / 1000 + ' s';
+const showValue = { lines: v => v, gap: seconds, blank: v => v + ' s', pause: seconds };
+function syncControls() {
+  for (const k in showValue) { $(k).value = state[k]; $(k + 'Out').textContent = showValue[k](state[k]); }
+  $('live').checked = state.live; $('frame').checked = state.frame; $('own').value = state.own;
+  ($('s-' + state.screen) || $('s-talking')).checked = true;
+  try { localStorage.setItem('g1-preview', JSON.stringify(state)); } catch {}
+}
+
+// Drawing: 640 x 200 real pixels, each either off or green
+const LINE = 27, X = (640 - G1.WIDTH) / 2, Y = (200 - LINE * 5) / 2;
+const lens = $('lens'), g = lens.getContext('2d', { willReadFrequently: true });
+const glyphs = new Map();
+function glyph(c) { // The letter, squeezed or stretched to the G1's own width for it.
+  if (glyphs.has(c)) return glyphs.get(c);
+  const w = G1.advance(c) - 2, cell = new OffscreenCanvas(w, LINE), p = cell.getContext('2d');
+  p.font = '500 21px Roboto, Arial, sans-serif';
+  const m = p.measureText(c), ink = m.actualBoundingBoxLeft + m.actualBoundingBoxRight || 1;
+  p.scale(w / ink, 1);
+  p.fillText(c, m.actualBoundingBoxLeft, 20);
+  glyphs.set(c, cell);
+  return cell;
+}
+let drawn = null;
+function draw(lines) {
+  const key = lines.join('\n') + state.frame;
+  if (key === drawn) return;
+  drawn = key;
+  g.clearRect(0, 0, 640, 200);
+  lines.forEach((line, i) => {
+    let x = X;
+    for (const c of line) { if (c !== ' ') g.drawImage(glyph(c), x, Y + i * LINE); x += G1.advance(c); }
+  });
+  const img = g.getImageData(0, 0, 640, 200), d = img.data;
+  for (let i = 0; i < d.length; i += 4) { const on = d[i + 3] > 115; d[i] = on ? 61 : 0; d[i + 1] = on ? 255 : 0; d[i + 2] = on ? 110 : 0; d[i + 3] = 255; }
+  g.putImageData(img, 0, 0);
+  if (state.frame) { g.strokeStyle = '#1c6b33'; g.setLineDash([4, 4]); g.strokeRect(X - 1.5, Y - .5, G1.WIDTH + 3, LINE * 5 + 1); }
+  lens.setAttribute('aria-label', lines.length ? 'Glasses display: ' + lines.join(' ') : 'Glasses display, empty');
+}
+function fit() { // Whole multiples keep every G1 pixel the same size.
+  const room = $('view').clientWidth - 32, dpr = devicePixelRatio || 1, whole = Math.floor(room * dpr / 640) / dpr;
+  const scale = whole >= .8 ? Math.min(whole, 2) : room / 640;
+  lens.style.width = 640 * scale + 'px'; lens.style.height = 200 * scale + 'px';
+  lens.style.imageRendering = whole >= .8 ? 'pixelated' : 'auto';
+  $('size').textContent = '640 × 200 pixels, shown at ' + Math.round(scale * 100) + '%';
+}
+
+function show() {
+  syncControls();
+  if (run) return;
+  const s = SCREENS.find(x => x.id === state.screen) || SCREENS[2], screen = new G1.Screen();
+  const captions = s.captions || done(...state.own.split('\n').filter(t => t.trim()));
+  captions.forEach(c => screen.update(c));
+  draw(screen.render(state.lines));
+  $('name').textContent = s.name; $('when').textContent = s.when;
+}
+
+// Playing a recorded run with the app's sending and clearing rules
+const LINK_MS = 100;
+let data = null, run = null;
+function start() {
+  stop();
+  const id = $('clip').value, clip = data.clips.find(c => c.id === id);
+  run = { clip, pause: state.pause, events: data.runs[state.pause][id], at: 0, screen: new G1.Screen(), wanted: ['Listening...'], shown: null, next: 0, last: 0, began: performance.now(), audio: new Audio(`audio/${id}.mp3`) };
+  run.audio.play().catch(() => { $('heard').textContent = 'No sound here, but the subtitles still play.'; });
+  $('play').textContent = 'Stop';
+  $('name').textContent = 'Playing: ' + clip.name; $('when').textContent = 'You can change the settings while it plays.';
+  $('heard').textContent = '';
+  requestAnimationFrame(tick);
+}
+function stop() {
+  if (!run) return;
+  run.audio.pause(); run = null; drawn = null;
+  $('play').textContent = 'Play';
+  show();
+}
+function tick(now) {
+  if (!run) return;
+  const r = run, t = now - r.began;
+  for (; r.at < r.events.length && r.events[r.at][0] <= t; r.at++) {
+    const [time, uid, final, dutch, english] = r.events[r.at];
+    if (!final && !state.live) continue;
+    r.screen.update({ id: uid, english, final: !!final });
+    if (dutch) { $('heard').textContent = 'Heard: ' + dutch; r.last = time; }
+    r.wanted = null;
+  }
+  const silent = t - r.last > state.blank * 1000;
+  if (silent) r.screen.clear();
+  if (t >= r.next) { // Text that was replaced before it could be sent is skipped, as in the app.
+    const lines = silent ? [] : r.wanted || r.screen.render(state.lines), key = lines.join('\n');
+    if (key !== r.shown) { r.shown = key; r.next = t + LINK_MS + state.gap; setTimeout(() => run === r && draw(lines), LINK_MS); }
+  }
+  if (r.at >= r.events.length && silent && t > r.next) { stop(); return; }
+  requestAnimationFrame(tick);
+}
+
+$('menu').addEventListener('change', e => { state.screen = e.target.value; run ? stop() : show(); });
+for (const k in showValue) $(k).addEventListener('input', e => {
+  state[k] = +e.target.value;
+  if (k === 'pause' && run) { syncControls(); start(); } else show();
+});
+for (const k of ['live', 'frame']) $(k).addEventListener('change', e => { state[k] = e.target.checked; show(); });
+$('own').addEventListener('input', e => { state.own = e.target.value; state.screen = 'own'; run ? stop() : show(); });
+$('own').addEventListener('focus', () => { state.screen = 'own'; run ? stop() : show(); });
+$('clip').addEventListener('change', e => { state.clip = e.target.value; syncControls(); if (run) start(); });
+$('play').addEventListener('click', () => run ? stop() : start());
+$('play').disabled = true;
+fetch('runs.json').then(r => r.json()).then(d => {
+  data = d;
+  for (const c of d.clips) $('clip').add(new Option(`${c.name} (${Math.round(c.ms / 1000)} s)`, c.id));
+  if (d.clips.some(c => c.id === state.clip)) $('clip').value = state.clip;
+  $('play').disabled = false;
+}).catch(() => { $('heard').textContent = 'The recordings did not load. Reload the page to try again.'; });
+
+const resize = new ResizeObserver(fit); resize.observe($('view'));
+show();
+document.fonts.load('500 21px Roboto').then(() => { glyphs.clear(); drawn = null; if (!run) show(); });
+}
+</script></body></html>

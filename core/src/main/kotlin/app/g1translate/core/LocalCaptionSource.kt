@@ -10,7 +10,7 @@ import java.util.concurrent.LinkedBlockingQueue
  * @param pauseMs how long a silence ends an utterance. Read again for every window.
  */
 class LocalCaptionSource(
-    private val detector: VoiceDetector,
+    detector: VoiceDetector,
     private val speech: SpeechToText,
     private val translator: Translator,
     private val live: Boolean,
@@ -29,6 +29,8 @@ class LocalCaptionSource(
     private var listeningDone = false
 
     private val segmenter = Segmenter(pauseMs = pauseMs)
+    private val detector = QuietSpeechDetector(detector)
+    private var liveId: Long? = null
     private var stable = StableText()
     private var decodedSamples = 0
     private var lastDecodeMs = 0
@@ -58,8 +60,13 @@ class LocalCaptionSource(
                 return
             }
             split(chunk) { window ->
+                val before = segmenter.activeId
                 val finished = segmenter.add(window, detector.probability(window))
-                if (finished != null) recogniseFinal(finished)
+                when {
+                    finished != null -> recogniseFinal(finished)
+                    // It turned out to be a cough or a click, so take back any live words.
+                    before != null && segmenter.activeId != before -> submit(Work(before, "", true))
+                }
             }
             // Only spend time on unfinished speech when no newer audio is waiting.
             if (live && audio.isEmpty()) recogniseLive()
@@ -78,6 +85,11 @@ class LocalCaptionSource(
 
     private fun recogniseLive() {
         val id = segmenter.activeId ?: return
+        if (id != liveId) {
+            liveId = id
+            stable = StableText()
+            decodedSamples = 0
+        }
         val newMs = (segmenter.activeSamples - decodedSamples) * 1000L / Segmenter.SAMPLE_RATE
         // Leaves the processor idle at least a third of the time, to limit heat on slower phones.
         if (newMs < maxOf(MIN_LIVE_STEP_MS, lastDecodeMs * 3 / 2)) return
@@ -87,8 +99,6 @@ class LocalCaptionSource(
     }
 
     private fun recogniseFinal(utterance: Segmenter.Utterance) {
-        stable = StableText()
-        decodedSamples = 0
         submit(Work(utterance.id, recognise(utterance.samples, isFinal = true), true))
     }
 

@@ -5,7 +5,7 @@ import javax.sound.sampled.AudioSystem
 
 /**
  * Args: model folder, detector file, threads, "live" or "fast", then WAV files (16 kHz mono).
- * "live" plays the files at normal speed. Prints Dutch only: Google's translator needs Android.
+ * "live" plays the files at normal speed. -DpauseMs=600 sets the pause length. Prints Dutch only: Google's translator needs Android.
  */
 fun main(args: Array<String>) {
     val (folder, detectorFile, threads, mode) = args
@@ -18,6 +18,7 @@ fun main(args: Array<String>) {
         fun ms() = (System.nanoTime() - started) / 1_000_000
         val source = LocalCaptionSource(
             detector, speech, { it }, live = mode == "live",
+            pauseMs = { System.getProperty("pauseMs", "600").toInt() },
             onCaption = { println("${if (it.isFinal) "FINAL" else "live "} ${ms()} #${it.id} ${it.source}") },
             onError = { throw it },
             onTiming = { audio, decode, final -> if (mode == "live") println("time  audio=$audio decode=$decode final=$final") },

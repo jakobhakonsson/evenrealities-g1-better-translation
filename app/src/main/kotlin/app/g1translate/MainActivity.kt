@@ -61,6 +61,8 @@ class MainActivity : AppCompatActivity() {
             withPermissions(forListening = false) { start(TranslateService.ACTION_TEST) }
         }
         view.log.setOnClickListener { shareReport() }
+        showLog(savedInstanceState?.getBoolean("log") ?: false)
+        view.details.setOnClickListener { showLog(view.logScroll.visibility != View.VISIBLE) }
         view.settings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         view.update.setOnClickListener { onUpdateButton() }
 
@@ -72,7 +74,27 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { Updates.state.collect(::renderUpdate) }
         }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { Report.count.collect { renderLog() } }
+        }
         if (savedInstanceState == null) background.launch { Updates.check(applicationContext, quiet = true) }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("log", view.logScroll.visibility == View.VISIBLE)
+    }
+
+    private fun showLog(show: Boolean) {
+        view.logScroll.visibility = if (show) View.VISIBLE else View.GONE
+        view.details.text = if (show) "Hide connection log" else "Show connection log"
+        renderLog()
+    }
+
+    private fun renderLog() {
+        if (view.logScroll.visibility != View.VISIBLE) return
+        view.logText.text = Report.text(last = 150).ifEmpty { "Nothing yet. Tap Test glasses to start." }
+        view.logScroll.post { view.logScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun onMainButton() {

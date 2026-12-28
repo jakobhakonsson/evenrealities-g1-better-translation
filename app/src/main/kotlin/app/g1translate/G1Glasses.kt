@@ -13,11 +13,10 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
-import android.os.Handler
-import android.os.HandlerThread
 import app.g1translate.core.G1Protocol
 import app.g1translate.core.G1Protocol.Side
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
@@ -25,109 +24,167 @@ import java.util.concurrent.TimeUnit
  * Bluetooth link to both arms of the G1. Finds them, reconnects when they drop out, and shows
  * whatever was last passed to [show]. Text that is replaced before it could be sent is skipped.
  *
- * Bluetooth events and connection state live on one handler thread; sending happens on another,
- * because each packet waits for the glasses to confirm it.
+ * One thread connects, one step after another, each with a time limit. A second thread sends,
+ * because every packet waits for the glasses to confirm it.
  */
 @SuppressLint("MissingPermission")
 class G1Glasses(
     private val context: Context,
-    private val minGapMs: () -> Int,
+    private val settings: Settings,
     private val onStatus: (text: String, connected: Boolean) -> Unit,
 ) {
-
-    private val adapter = context.getSystemService(BluetoothManager::class.java).adapter
-    private val thread = HandlerThread("glasses").apply { start() }
-    private val handler = Handler(thread.looper)
+    private val manager = context.getSystemService(BluetoothManager::class.java)
+    private val adapter = manager.adapter
     private val lock = Object()
+    private val left = Arm(Side.LEFT)
+    private val right = Arm(Side.RIGHT)
+    private val arms = listOf(left, right)
 
     private var wanted: String? = null
     private var shown: String? = null
     @Volatile private var closing = false
     private var sequence = 0
-    @Volatile private var arms: Map<Side, Arm> = emptyMap()
-    private val found = mutableMapOf<String, MutableMap<Side, BluetoothDevice>>()
-    private var scanning = false
+    private var lastStatus = ""
+    private var currentPair: String? = null
 
+    private val linker = Thread(::linkLoop, "glasses-link").apply { start() }
     private val sender = Thread(::sendLoop, "glasses-send").apply { start() }
-
-    init {
-        handler.post(::find)
-    }
 
     fun show(text: String) = synchronized(lock) {
         wanted = text
         lock.notifyAll()
     }
 
-    /** Leaves the text screen and disconnects. May take up to a few seconds; don't call on the main thread. */
+    /** Leaves the text screen and disconnects. May take a few seconds; don't call on the main thread. */
     fun close() {
         synchronized(lock) {
             closing = true
             lock.notifyAll()
         }
         sender.join(4_000)
-        handler.post {
-            handler.removeCallbacksAndMessages(null)
-            stopScan()
-            arms.values.forEach { it.disconnect() }
-            thread.quitSafely()
+        linker.interrupt()
+        linker.join(4_000)
+        arms.forEach { it.disconnect() }
+    }
+
+    private fun bothReady() = left.ready && right.ready
+
+    // Connecting
+
+    private fun linkLoop() {
+        var failedRounds = 0
+        try {
+            while (!closing) {
+                if (bothReady()) {
+                    failedRounds = 0
+                    synchronized(lock) { while (!closing && bothReady()) lock.wait(1_000) }
+                    if (!closing) Thread.sleep(1_000)
+                    continue
+                }
+                if (adapter?.isEnabled != true) {
+                    status("Glasses: turn on Bluetooth")
+                    Thread.sleep(2_000)
+                    continue
+                }
+                if (failedRounds == 0) status("Glasses: searching")
+                val devices = locate(failedRounds)
+                if (devices == null) {
+                    failedRounds++
+                    status("Glasses: not found nearby. $HELP")
+                } else {
+                    // The left side first and alone: Android handles overlapping attempts badly.
+                    for (arm in arms) if (!arm.ready && !closing) {
+                        val ok = arm.connect(devices.byArm.getValue(arm.side), if (devices.nearby) LINK_MS else GUESS_MS)
+                        if (!ok && !devices.nearby) break
+                    }
+                    if (bothReady()) settings.lastPair = devices.pair else failedRounds++
+                    armStatus(if (failedRounds >= 2) "\n$HELP" else "")
+                }
+                if (!bothReady()) Thread.sleep((2_000L * failedRounds).coerceIn(1_000, 10_000))
+            }
+        } catch (_: InterruptedException) {
+            // Closing.
         }
     }
 
-    // Finding
-
-    private fun find() {
-        if (adapter?.isEnabled != true) {
-            onStatus("Glasses: turn on Bluetooth", false)
-            handler.postDelayed(::find, 5_000)
-            return
+    /**
+     * Looks for both arms of one pair. An advertisement proves that they are nearby, so that comes
+     * first. Glasses that already have a link to the phone don't advertise, and are looked up.
+     */
+    private fun locate(round: Int): Found? {
+        // Never mix the arms of two pairs.
+        val chosen = currentPair.takeIf { left.ready || right.ready } ?: settings.pair
+        val linked = pairs(manager.getConnectedDevices(BluetoothProfile.GATT).map { it to it.name })
+        val seen = ConcurrentHashMap<String, Pair<BluetoothDevice, String?>>()
+        fun complete(pairs: Map<String, Map<Side, BluetoothDevice>>) =
+            pairs.any { (pair, sides) -> sides.size == 2 && (chosen == null || pair == chosen) }
+        if (!complete(linked)) scan { device, name ->
+            seen[device.address] = device to name
+            complete(pairs(seen.values))
         }
-        onStatus("Glasses: searching", false)
-        // Glasses that are already linked to the phone may not advertise, so try known ones first.
-        adapter.bondedDevices.forEach { consider(it, it.name) }
-        if (arms.isEmpty()) {
-            scanning = true
-            adapter.bluetoothLeScanner?.startScan(
-                null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scan,
-            )
+        val paired = pairs(adapter.bondedDevices.map { it to it.name })
+        val nearby = pairs(seen.values)
+        Report.add("linked ${describe(linked)}, nearby ${describe(nearby)}, paired ${describe(paired)}")
+
+        val all = (linked.keys + nearby.keys + paired.keys).associateWith { pair ->
+            paired[pair].orEmpty() + linked[pair].orEmpty() + nearby[pair].orEmpty()
+        }.filterValues { it.size == 2 }.filterKeys { chosen == null || it == chosen }
+        val present = all.keys.filter { it in linked || it in nearby }
+        val pair = when {
+            present.isNotEmpty() -> present.find { it == settings.lastPair } ?: present.first()
+            // No sign of any. The phone also remembers glasses that are long gone, so take turns, and
+            // look again in between.
+            all.isEmpty() || round % 2 == 0 -> return null
+            else -> all.keys.toList()[round / 2 % all.size]
+        }
+        Report.add("trying pair $pair${if (present.isEmpty()) ", not seen nearby" else ""}")
+        currentPair = pair
+        return Found(pair, all.getValue(pair), present.isNotEmpty())
+    }
+
+    private class Found(val pair: String, val byArm: Map<Side, BluetoothDevice>, val nearby: Boolean)
+
+    private fun pairs(devices: Collection<Pair<BluetoothDevice, String?>>): Map<String, Map<Side, BluetoothDevice>> =
+        devices.mapNotNull { (device, name) -> G1Protocol.parseName(name)?.let { it to device } }
+            .groupBy { it.first.pair }
+            .mapValues { (_, found) -> found.associate { it.first.side to it.second } }
+
+    private fun describe(pairs: Map<String, Map<Side, BluetoothDevice>>) =
+        pairs.entries.joinToString(prefix = "[", postfix = "]") { "${it.key}:${it.value.keys.joinToString("+")}" }
+
+    /** Scans until [found] is content or time runs out. */
+    private fun scan(found: (BluetoothDevice, String?) -> Boolean) {
+        val scanner = adapter.bluetoothLeScanner ?: return
+        val finished = LinkedBlockingQueue<Boolean>()
+        val callback = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                val name = result.scanRecord?.deviceName ?: result.device.name
+                if (G1Protocol.parseName(name) != null && found(result.device, name)) finished.offer(true)
+            }
+
+            override fun onScanFailed(errorCode: Int) {
+                Report.add("scan failed: $errorCode")
+                finished.offer(false)
+            }
+        }
+        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
+        scanner.startScan(null, settings, callback)
+        try {
+            finished.poll(SCAN_MS, TimeUnit.MILLISECONDS)
+        } finally {
+            if (adapter.isEnabled) scanner.stopScan(callback)
         }
     }
 
-    private val scan = object : ScanCallback() {
-        override fun onScanResult(callbackType: Int, result: ScanResult) {
-            handler.post { consider(result.device, result.scanRecord?.deviceName ?: result.device.name) }
-        }
-
-        override fun onScanFailed(errorCode: Int) = Report.add("scan failed: $errorCode")
-    }
-
-    private fun consider(device: BluetoothDevice, name: String?) {
-        val arm = G1Protocol.parseName(name) ?: return
-        if (arms.isNotEmpty()) return
-        val pair = found.getOrPut(arm.pair) { mutableMapOf() }
-        if (pair.put(arm.side, device) == null) Report.add("found ${arm.side} of pair ${arm.pair}, bond ${device.bondState}")
-        if (pair.size < 2) return
-        stopScan()
-        arms = pair.mapValues { (side, d) -> Arm(side, d) }
-        reportStatus()
-        // One at a time: Android handles overlapping connection attempts badly.
-        arms.getValue(Side.LEFT).connect()
-        handler.postDelayed({ arms.getValue(Side.RIGHT).connect() }, 1_500)
-    }
-
-    private fun stopScan() {
-        if (scanning) adapter.bluetoothLeScanner?.stopScan(scan)
-        scanning = false
-    }
-
-    private fun reportStatus() = onStatus(
-        when (arms.values.count { it.ready }) {
-            2 -> "Glasses: connected"
-            1 -> "Glasses: connecting (one side ready)"
-            else -> "Glasses: connecting"
-        },
-        bothReady(),
+    private fun armStatus(extra: String = "") = status(
+        if (bothReady()) "Glasses: connected" else "Glasses: left ${left.step}, right ${right.step}$extra",
     )
+
+    private fun status(text: String) {
+        if (text == lastStatus) return
+        lastStatus = text
+        onStatus(text, bothReady())
+    }
 
     // Sending
 
@@ -151,98 +208,191 @@ class G1Glasses(
                 val ok = sendToBoth(G1Protocol.text(text, sequence++))
                 if (ok) synchronized(lock) { shown = text }
                 else Report.add("text not confirmed after ${(System.nanoTime() - started) / 1_000_000} ms")
-                Thread.sleep(if (ok) minGapMs().toLong() else 1_000)
+                Thread.sleep(if (ok) settings.updateGapMs.toLong() else 1_000)
             }
             val now = System.nanoTime() / 1_000_000
-            if (now >= nextHeartbeat) {
+            if (now >= nextHeartbeat && bothReady()) {
                 nextHeartbeat = now + HEARTBEAT_MS
                 if (!sendToBoth(listOf(G1Protocol.heartbeat(sequence++)))) Report.add("heartbeat not confirmed")
             }
         }
     }
 
-    private fun bothReady() = arms.size == 2 && arms.values.all { it.ready }
-
     /** Even Realities asks for the left side first, then the right after the left has confirmed. */
     private fun sendToBoth(packets: List<ByteArray>): Boolean {
-        val left = arms.getValue(Side.LEFT).send(packets)
-        val right = arms.getValue(Side.RIGHT).send(packets)
-        return left && right
+        val leftOk = left.send(packets)
+        val rightOk = right.send(packets)
+        return leftOk && rightOk
     }
 
-    private inner class Arm(val side: Side, val device: BluetoothDevice) : BluetoothGattCallback() {
+    private enum class Event { LINKED, DROPPED, SERVICES, NOTIFYING, PACKET_SIZE }
+
+    private inner class Arm(val side: Side) : BluetoothGattCallback() {
         @Volatile var ready = false
-        private var gatt: BluetoothGatt? = null
-        private var write: BluetoothGattCharacteristic? = null
+            private set
+        @Volatile var step = "waiting"
+            private set
+        @Volatile private var gatt: BluetoothGatt? = null
+        @Volatile private var write: BluetoothGattCharacteristic? = null
+        private val events = LinkedBlockingQueue<Pair<Event, Int>>()
         private val replies = LinkedBlockingQueue<ByteArray>()
-        private var failures = 0
         private var unanswered = 0
 
-        fun connect() {
-            Report.add("$side connecting")
-            gatt?.close()
-            gatt = device.connectGatt(context, false, this, BluetoothDevice.TRANSPORT_LE, BluetoothDevice.PHY_LE_1M_MASK, handler)
-            handler.postDelayed(giveUp, 35_000)
+        /**
+         * Runs every step in the order that Even's own app code uses. Blocks until it is done or
+         * a step fails or takes too long.
+         */
+        fun connect(device: BluetoothDevice, linkMs: Long): Boolean {
+            disconnect()
+            events.clear()
+            Report.add("$side starts, bond ${device.bondState}, type ${device.type}")
+            val problem = try {
+                run(device, linkMs)
+            } catch (e: SecurityException) {
+                "not allowed: ${e.message}"
+            }
+            if (problem == null) {
+                go("ready")
+                return true
+            }
+            Report.add("$side failed at '$step': $problem")
+            disconnect()
+            step = "not reachable"
+            return false
+        }
+
+        /** Returns what went wrong, or null. */
+        private fun run(device: BluetoothDevice, linkMs: Long): String? {
+            if (device.bondState != BluetoothDevice.BOND_BONDED) {
+                go("pairing")
+                device.createBond()
+                // Not fatal: carry on and let the glasses decide.
+                if (!waitForBond(device)) Report.add("$side pairing not finished, bond ${device.bondState}")
+            }
+
+            go("linking")
+            val g = device.connectGatt(context, false, this, BluetoothDevice.TRANSPORT_LE) ?: return "no connection object"
+            gatt = g
+            await(Event.LINKED, linkMs)?.let { return it }
+
+            go("reading")
+            if (!g.discoverServices()) return "service discovery refused"
+            await(Event.SERVICES, STEP_MS)?.let { return it }
+            val service = g.getService(UUID.fromString(G1Protocol.SERVICE))
+                ?: return "text service missing among ${g.services.size}"
+            val notify = service.getCharacteristic(UUID.fromString(G1Protocol.NOTIFY)) ?: return "no reply channel"
+            write = service.getCharacteristic(UUID.fromString(G1Protocol.WRITE)) ?: return "no text channel"
+
+            go("subscribing")
+            Thread.sleep(SETTLE_MS)
+            subscribe(g, notify)?.let { first ->
+                Report.add("$side subscribing: $first, bond ${device.bondState}")
+                // Usually the phone and glasses still being busy with pairing.
+                if (gatt == null || first == DROPPED) return first
+                waitForBond(device)
+                subscribe(g, notify)?.let { return it }
+            }
+
+            go("setting up")
+            if (!g.requestMtu(G1Protocol.MTU)) Report.add("$side packet size request refused")
+            // Some phones never answer this one, and may already use large packets.
+            else await(Event.PACKET_SIZE, PACKET_SIZE_MS)?.let {
+                if (it == DROPPED) return it
+                Report.add("$side packet size: $it")
+            }
+            g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
+            unanswered = 0
+            if (!writeOut(G1Protocol.INIT)) return "first message not accepted"
+            ready = true
+            synchronized(lock) {
+                shown = null
+                lock.notifyAll()
+            }
+            return null
+        }
+
+        private fun subscribe(g: BluetoothGatt, notify: BluetoothGattCharacteristic): String? {
+            if (!g.setCharacteristicNotification(notify, true)) return "notifications refused by phone"
+            val config = notify.getDescriptor(UUID.fromString(G1Protocol.NOTIFY_CONFIG)) ?: return "no reply switch"
+            var result = BluetoothStatusCodes.ERROR_UNKNOWN
+            for (attempt in 1..10) {
+                result = g.writeDescriptor(config, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+                if (result == BluetoothStatusCodes.SUCCESS) return await(Event.NOTIFYING, STEP_MS)
+                Thread.sleep(200)
+            }
+            return "subscribing refused by phone ($result)"
+        }
+
+        private fun waitForBond(device: BluetoothDevice): Boolean {
+            val deadline = System.nanoTime() + BOND_MS * 1_000_000
+            var started = false
+            while (System.nanoTime() < deadline) {
+                when (device.bondState) {
+                    BluetoothDevice.BOND_BONDED -> return true
+                    BluetoothDevice.BOND_BONDING -> started = true
+                    else -> if (started) return false // Declined or failed.
+                }
+                Thread.sleep(250)
+            }
+            return false
+        }
+
+        /** Returns null once [event] has arrived with success. */
+        private fun await(event: Event, timeoutMs: Long): String? {
+            val deadline = System.nanoTime() + timeoutMs * 1_000_000
+            while (true) {
+                val (got, status) = events.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS) ?: return "no answer"
+                if (got == Event.DROPPED) {
+                    Report.add("$side dropped, status $status")
+                    return DROPPED
+                }
+                if (got == event) return if (status == BluetoothGatt.GATT_SUCCESS) null else "status $status"
+            }
+        }
+
+        private fun go(next: String) {
+            step = next
+            Report.add("$side $next")
+            armStatus()
         }
 
         fun disconnect() {
             ready = false
-            handler.removeCallbacks(giveUp)
-            gatt?.disconnect()
-            gatt?.close()
+            step = "waiting"
+            val old = gatt
             gatt = null
+            write = null
+            old?.disconnect()
+            old?.close()
         }
 
-        private val giveUp = Runnable { if (!ready) retry("timeout") }
-
-        private fun retry(reason: String) {
-            disconnect()
-            failures++
-            val wait = (2_000L * failures).coerceAtMost(20_000)
-            Report.add("$side lost: $reason, again in $wait ms")
-            synchronized(lock) { shown = null }
-            reportStatus()
-            handler.postDelayed(::connect, wait)
+        private fun lost(reason: String) {
+            if (!ready) return
+            Report.add("$side lost: $reason")
+            ready = false
+            step = "lost"
+            armStatus()
+            synchronized(lock) { lock.notifyAll() }
         }
 
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
-            if (g !== gatt) return
-            when (newState) {
-                BluetoothProfile.STATE_CONNECTED -> if (!g.requestMtu(G1Protocol.MTU)) g.discoverServices()
-                BluetoothProfile.STATE_DISCONNECTED -> retry("status $status")
+            if (newState == BluetoothProfile.STATE_CONNECTED) {
+                events.offer(Event.LINKED to status)
+            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                events.offer(Event.DROPPED to status)
+                if (g === gatt) lost("status $status")
             }
         }
 
-        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
-            Report.add("$side packet size $mtu, status $status")
-            if (write == null || !ready) g.discoverServices()
-        }
-
-        override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
-            val service = g.getService(UUID.fromString(G1Protocol.SERVICE))
-            val notify = service?.getCharacteristic(UUID.fromString(G1Protocol.NOTIFY))
-            write = service?.getCharacteristic(UUID.fromString(G1Protocol.WRITE))
-            val config = notify?.getDescriptor(UUID.fromString(G1Protocol.NOTIFY_CONFIG))
-            if (write == null || config == null) return retry("text service not found, status $status")
-            g.setCharacteristicNotification(notify, true)
-            g.writeDescriptor(config, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
-        }
+        override fun onServicesDiscovered(g: BluetoothGatt, status: Int) { events.offer(Event.SERVICES to status) }
 
         override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
-            if (status != BluetoothGatt.GATT_SUCCESS) return retry("notifications refused, status $status")
-            if (device.bondState == BluetoothDevice.BOND_NONE) device.createBond()
-            g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
-            handler.postDelayed({
-                if (g !== gatt) return@postDelayed
-                g.writeCharacteristic(write!!, G1Protocol.INIT, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)
-                handler.removeCallbacks(giveUp)
-                failures = 0
-                unanswered = 0
-                ready = true
-                Report.add("$side ready")
-                reportStatus()
-                synchronized(lock) { lock.notifyAll() }
-            }, 500)
+            events.offer(Event.NOTIFYING to status)
+        }
+
+        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
+            Report.add("$side packet size $mtu")
+            events.offer(Event.PACKET_SIZE to status)
         }
 
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) {
@@ -254,22 +404,22 @@ class G1Glasses(
 
         private fun sendOne(packet: ByteArray): Boolean {
             replies.clear()
-            if (!ready || !write(packet)) return false
+            if (!ready || !writeOut(packet)) return false
             val deadline = System.nanoTime() + REPLY_MS * 1_000_000
             while (true) {
-                val left = deadline - System.nanoTime()
-                val reply = (if (left > 0) replies.poll(left, TimeUnit.NANOSECONDS) else null) ?: break
+                val reply = replies.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS) ?: break
                 if (reply[0] == packet[0]) {
                     unanswered = 0
                     if (!G1Protocol.isSuccess(reply)) Report.add("$side refused ${packet[0]}: ${reply.take(4)}")
                     return G1Protocol.isSuccess(reply)
                 }
             }
-            if (++unanswered == MAX_UNANSWERED) handler.post { if (ready) retry("no answers") }
+            Report.add("$side did not answer ${packet[0]}")
+            if (++unanswered >= MAX_UNANSWERED) lost("no answers")
             return false
         }
 
-        private fun write(packet: ByteArray): Boolean {
+        private fun writeOut(packet: ByteArray): Boolean {
             repeat(10) {
                 val g = gatt ?: return false
                 val target = write ?: return false
@@ -282,6 +432,15 @@ class G1Glasses(
     }
 
     private companion object {
+        const val HELP = "Take them out of the case, force stop the Even app, and switch Bluetooth off and on."
+        const val DROPPED = "the link dropped"
+        const val SCAN_MS = 10_000L
+        const val BOND_MS = 30_000L
+        const val LINK_MS = 32_000L // Android itself gives up after 30 seconds.
+        const val GUESS_MS = 8_000L
+        const val STEP_MS = 10_000L
+        const val PACKET_SIZE_MS = 3_000L
+        const val SETTLE_MS = 500L
         const val HEARTBEAT_MS = 8_000L
         const val REPLY_MS = 1_000L
         const val MAX_UNANSWERED = 5

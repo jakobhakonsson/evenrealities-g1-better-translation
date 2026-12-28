@@ -20,6 +20,7 @@ import android.os.Process
 import app.g1translate.core.Caption
 import app.g1translate.core.CaptionScreen
 import app.g1translate.core.CaptionSource
+import app.g1translate.core.G1Text
 import app.g1translate.core.LocalCaptionSource
 import app.g1translate.core.ParakeetSpeech
 import app.g1translate.core.Segmenter
@@ -54,7 +55,7 @@ class TranslateService : Service() {
                 goForeground(listening || listener != null)
                 connect()
                 // Not blanked until a while after the glasses are connected, which can itself take a while.
-                if (listener == null) glasses?.show(TEST_TEXT)
+                if (listener == null) glasses?.show(testScreen)
             }
             ACTION_LISTEN -> {
                 goForeground(true)
@@ -77,12 +78,12 @@ class TranslateService : Service() {
     }
 
     private fun connect() {
-        if (glasses == null) glasses = G1Glasses(this, { settings.updateGapMs }) { status, connected ->
+        if (glasses == null) glasses = G1Glasses(this, settings) { status, connected ->
             Report.add(status)
             main.post {
                 if (destroyed) return@post
                 Ui.update { it.copy(glasses = status) }
-                if (connected && listener == null) show(TEST_TEXT)
+                if (connected && listener == null) show(testScreen)
             }
         }
     }
@@ -201,7 +202,8 @@ class TranslateService : Service() {
         const val ACTION_TEST = "test"
         const val ACTION_STOP = "stop"
         const val EXTRA_LIVE = "live"
-        private const val TEST_TEXT = "Hello from your phone! If you can read this, the glasses work."
+        private val testScreen =
+            G1Text.wrap("Hello from your phone! If you can read this, the glasses work.").joinToString("\n")
         private const val CHANNEL = "translating"
         private const val THREADS = 4
         private const val MAX_SESSION_MS = 4 * 60 * 60 * 1000L

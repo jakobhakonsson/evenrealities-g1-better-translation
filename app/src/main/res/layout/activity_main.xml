@@ -27,6 +27,30 @@
         android:layout_marginTop="4dp"
         android:textAppearance="?attr/textAppearanceBodyMedium" />
 
+    <Button
+        android:id="@+id/details"
+        style="@style/Widget.Material3.Button.TextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Show connection log" />
+
+    <ScrollView
+        android:id="@+id/logScroll"
+        android:layout_width="match_parent"
+        android:layout_height="220dp"
+        android:background="?attr/colorSurfaceContainerHighest"
+        android:padding="12dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/logText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textIsSelectable="true"
+            android:typeface="monospace" />
+    </ScrollView>
+
     <com.google.android.material.progressindicator.LinearProgressIndicator
         android:id="@+id/progress"
         android:layout_width="match_parent"

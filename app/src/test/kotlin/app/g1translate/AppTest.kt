@@ -6,6 +6,7 @@ import android.Manifest.permission.POST_NOTIFICATIONS
 import android.Manifest.permission.RECORD_AUDIO
 import android.app.Application
 import android.os.Looper
+import android.view.View
 import android.widget.Button
 import android.widget.TextView
 import org.robolectric.RuntimeEnvironment
@@ -60,6 +61,17 @@ class AppTest {
         shadowOf(app).grantPermissions(BLUETOOTH_SCAN, BLUETOOTH_CONNECT, RECORD_AUDIO, POST_NOTIFICATIONS)
         button.performClick()
         assertEquals(TranslateService.ACTION_LISTEN, shadowOf(app).nextStartedService.action)
+    }
+
+    @Test fun `the connection log opens and follows along`() {
+        val activity = open()
+        val log = activity.findViewById<TextView>(R.id.logText)
+        assertEquals(View.GONE, activity.findViewById<View>(R.id.logScroll).visibility)
+        activity.findViewById<Button>(R.id.details).performClick()
+        Report.add("LEFT linking")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.logScroll).visibility)
+        assertTrue(log.text.endsWith("LEFT linking"))
     }
 
     @Test fun `captions appear on the phone`() {

@@ -10,6 +10,7 @@ dependencies {
     compileOnly(sherpaClasses)
     testImplementation(sherpaClasses)
     testImplementation(kotlin("test"))
+    testImplementation("org.apache.groovy:groovy-json:4.0.24")
 }
 
 tasks.test { useJUnitPlatform() }

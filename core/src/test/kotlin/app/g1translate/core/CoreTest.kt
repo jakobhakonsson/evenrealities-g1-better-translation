@@ -51,6 +51,12 @@ class CoreTest {
         assertEquals(text, lines.joinToString(" "))
     }
 
+    @Test fun `preview page wraps like the app`() {
+        val cases = groovy.json.JsonSlurper().parse(java.io.File("../preview/cases.json")) as List<*>
+        assertTrue(cases.size > 50)
+        for (case in cases.map { it as Map<*, *> }) assertEquals(case["lines"], G1Text.wrap(case["text"] as String))
+    }
+
     @Test fun `an endless word is broken up`() {
         val lines = G1Text.wrap("m".repeat(200))
         assertTrue(lines.all { G1Text.width(it) <= G1Text.WIDTH })
@@ -153,6 +159,31 @@ class CoreTest {
         val lastSeen = mutableSetOf<Long>()
         for (c in captions) { assertTrue(c.id !in lastSeen); if (c.isFinal) lastSeen += c.id }
         assertTrue(captions.all { it.english == "EN ${it.source}" })
+    }
+
+    @Test fun `live words of a rejected sound are taken back`() {
+        val captions = java.util.Collections.synchronizedList(mutableListOf<Caption>())
+        val source = LocalCaptionSource(
+            detector = { it[1] }, // The second sample carries the probability.
+            speech = { "Een kuch" }, translator = { it }, live = true, onCaption = { captions += it },
+            pauseMs = { 1500 },
+        )
+        fun sound(probability: Float) = window(0.9f).also { it[1] = probability }
+        repeat(2) { source.feed(sound(0.9f)) }
+        repeat(60) { source.feed(sound(0.4f)); Thread.sleep(2) }
+        repeat(60) { source.feed(window(0f)) }
+        source.close()
+        assertTrue(captions.any { !it.isFinal && it.source == "Een kuch" })
+        assertEquals(Caption(0, "", "", true), captions.last())
+    }
+
+    @Test fun `quiet speech is turned up for the detector and loud speech is not`() {
+        var heard = 0f
+        val detector = QuietSpeechDetector { heard = it.max(); 0f }
+        detector.probability(window(0.5f))
+        assertEquals(0.5f, heard)
+        repeat(2000) { detector.probability(window(0.003f)) }
+        assertTrue(heard in 0.04f..0.06f)
     }
 
     @Test fun `a failing translation is reported and does not stop later ones`() {

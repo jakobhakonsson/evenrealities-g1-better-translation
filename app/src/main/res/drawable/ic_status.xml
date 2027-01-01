@@ -1,3 +1,21 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="48" android:viewportHeight="48">
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="4" android:pathData="M5,17h15v10a5,5 0 0 1 -5,5h-5a5,5 0 0 1 -5,-5zM28,17h15v10a5,5 0 0 1 -5,5h-5a5,5 0 0 1 -5,-5zM20,20c2,-2 6,-2 8,0" />
+<!-- The app icon in one colour. Android only uses the shape, so the letter is a hole. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M6,3h19a3,3 0 0 1 3,3v12h-6a4,4 0 0 0 -4,4v6h-3l-6,6v-6h-3a3,3 0 0 1 -3,-3v-19a3,3 0 0 1 3,-3zM9.4,6.5L5,20.5h3l1,-3.4h4l1,3.4h3L12.6,6.5zM11,10.2l1.4,4.5h-2.8z" />
+    <path
+        android:pathData="M25,22h16a3,3 0 0 1 3,3v13a3,3 0 0 1 -3,3h-1v4.5l-5,-4.5h-10a3,3 0 0 1 -3,-3v-13a3,3 0 0 1 3,-3z"
+        android:strokeWidth="2.8"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M33,25.5v2.5M27,28.8h12M36.8,29C36,33 32.5,36 28,37.3M29.2,29C30,33 33.5,36 38,37.3"
+        android:strokeWidth="2.4"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
 </vector>

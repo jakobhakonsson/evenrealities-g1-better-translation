@@ -1,0 +1,38 @@
+<!-- Two overlapping speech cards: one language solid, the other in outline. The safe zone of an adaptive icon is the middle 66 of 108. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.88"
+        android:scaleY="0.88">
+        <path
+            android:fillColor="#7CF5A5"
+            android:pathData="M30,26h23a5,5 0 0 1 5,5v22a5,5 0 0 1 -5,5h-13l-7,7v-7h-3a5,5 0 0 1 -5,-5v-22a5,5 0 0 1 5,-5z" />
+        <path
+            android:pathData="M32.5,49.5L39,33.5L45.5,49.5M35,44h8"
+            android:strokeWidth="3.2"
+            android:strokeColor="#0C120D"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#0C120D"
+            android:pathData="M56,50h21a5,5 0 0 1 5,5v19a5,5 0 0 1 -5,5h-2v6l-7,-6h-12a5,5 0 0 1 -5,-5v-19a5,5 0 0 1 5,-5z"
+            android:strokeWidth="7"
+            android:strokeColor="#0C120D"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M56,50h21a5,5 0 0 1 5,5v19a5,5 0 0 1 -5,5h-2v6l-7,-6h-12a5,5 0 0 1 -5,-5v-19a5,5 0 0 1 5,-5z"
+            android:strokeWidth="2.8"
+            android:strokeColor="#7CF5A5"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M66.5,55v3.5M57.5,59h18M72,59C70.5,65.5 65.5,71 58.5,73.5M61,59C62.5,65.5 67.5,71 74.5,73.5"
+            android:strokeWidth="2.8"
+            android:strokeColor="#7CF5A5"
+            android:strokeLineCap="round" />
+    </group>
+</vector>
